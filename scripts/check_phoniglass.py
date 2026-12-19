@@ -67,11 +67,12 @@ def check(path):
         assert injection == {'Filter': {'Bundles': ['com.apple.springboard']}}
         root = plistlib.loads(archive.extractfile(files[required[4]]).read())
         settings = {item['key']: item for item in root['items'] if 'key' in item}
-        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur', 'Refraction', 'RefractionAmount', 'RefractionBand'}
+        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur', 'Refraction', 'RefractionAmount', 'RefractionBand', 'BackdropRefraction', 'DockFullReflection', 'DockReflectionOpacity'}
         assert set(settings) == expected, 'Missing or unexpected Settings controls'
         assert settings['Enabled']['default'] is False, 'First beta must start disabled'
         assert settings['Refraction']['default'] is True
-        assert fields['Version'] == '0.1.0~beta2'
+        assert fields['Version'] == '0.1.0~beta3'
+        assert settings['BackdropRefraction']['default'] is True and settings['DockFullReflection']['default'] is True
         for key in ['Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock']:
             assert settings[key]['default'] is True
         for key, specifier in settings.items():
@@ -91,7 +92,11 @@ def check(path):
             assert name.encode() in tweak, 'Missing integration: ' + name
         for name in ['PGRenderRefraction', 'PGRefractionView', 'SBWallpaperController']:
             assert name.encode() in tweak, 'Missing wallpaper refraction renderer: ' + name
-    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 15 Settings controls, disabled by default:', path.name)
+        for name in ['PGSceneBegin', 'PGSceneLockChanged', 'PGPurgeRefractionCaches', '_UICreateScreenUIImage', 'SBLockScreenManager']:
+            assert name.encode() in tweak, 'Missing scene lifecycle integration: ' + name
+        prefs = archive.extractfile(files[required[2]]).read()
+        assert b'_UICreateScreenUIImage' not in prefs, 'Settings preview must not capture the screen'
+    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 18 Settings controls, scene cleanup hooks, disabled by default:', path.name)
 
 
 if __name__ == '__main__':

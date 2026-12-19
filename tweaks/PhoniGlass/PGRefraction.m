@@ -56,6 +56,16 @@ static void PGInitializeRenderer(void) {
         }];
     });
 }
+void PGPurgeRefractionCaches(void) {
+    if (!PGRenderQueue) return;
+    NSArray<NSOperation *> *pending = PGRenderQueue.operations;
+    for (NSOperation *operation in pending) [operation cancel];
+    [PGTextures removeAllObjects]; [PGRefractions removeAllObjects];
+    // A cancelled decode may still be finishing. Clear again after all prior jobs finish.
+    NSBlockOperation *cleanup = [NSBlockOperation blockOperationWithBlock:^{ [PGTextures removeAllObjects]; [PGRefractions removeAllObjects]; }];
+    for (NSOperation *operation in pending) [cleanup addDependency:operation];
+    [PGRenderQueue addOperation:cleanup];
+}
 static PGDecodedWallpaper *PGDecode(UIImage *image) {
     if (!image.CGImage || image.imageOrientation != UIImageOrientationUp) return nil;
     NSString *key = [NSString stringWithFormat:@"%p", image.CGImage];
@@ -79,7 +89,7 @@ static PGDecodedWallpaper *PGDecode(UIImage *image) {
 @interface PGRefractionView ()
 @property(nonatomic) UIImage *source;
 @property(nonatomic) CGAffineTransform mapping;
-@property(nonatomic) CGFloat radius, amount, band;
+@property(nonatomic) CGFloat radius, amount, band, bodyOpacity;
 @property(nonatomic) NSString *requestKey;
 @property(nonatomic) NSBlockOperation *operation;
 @property(nonatomic) NSUInteger generation;
@@ -95,8 +105,8 @@ static PGDecodedWallpaper *PGDecode(UIImage *image) {
 - (void)clearRefraction {
     ++self.generation; [self.operation cancel]; self.operation = nil; self.requestKey = nil; self.source = nil; self.image = nil;
 }
-- (void)useImage:(UIImage *)image mapping:(CGAffineTransform)mapping radius:(CGFloat)radius amount:(CGFloat)amount band:(CGFloat)band {
-    self.source = image; self.mapping = mapping; self.radius = radius; self.amount = amount; self.band = band;
+- (void)useImage:(UIImage *)image mapping:(CGAffineTransform)mapping radius:(CGFloat)radius amount:(CGFloat)amount band:(CGFloat)band bodyOpacity:(CGFloat)bodyOpacity {
+    self.source = image; self.mapping = mapping; self.radius = radius; self.amount = amount; self.band = band; self.bodyOpacity = bodyOpacity;
     [self setNeedsLayout];
 }
 - (void)didMoveToWindow {
@@ -114,13 +124,13 @@ static PGDecodedWallpaper *PGDecode(UIImage *image) {
     size_t width = MAX(1, (size_t)floor(size.width * quality)), height = MAX(1, (size_t)floor(size.height * quality));
     if (width > 2048 || height > 2048) return;
     CGAffineTransform m = self.mapping;
-    NSString *key = [NSString stringWithFormat:@"%p:%zu:%zu:%.2f:%.2f:%.2f:%.8f:%.8f:%.8f:%.8f:%.5f:%.5f",
-        self.source.CGImage, width, height, self.radius, self.amount, self.band, m.a,m.b,m.c,m.d,m.tx,m.ty];
-    if ([key isEqualToString:self.requestKey]) return;
+    NSString *key = [NSString stringWithFormat:@"%p:%zu:%zu:%.2f:%.2f:%.2f:%.8f:%.8f:%.8f:%.8f:%.5f:%.5f:%.3f",
+        self.source.CGImage, width, height, self.radius, self.amount, self.band, m.a,m.b,m.c,m.d,m.tx,m.ty,self.bodyOpacity];
+    if ([key isEqualToString:self.requestKey] && (self.image || (self.operation && !self.operation.cancelled && !self.operation.finished))) return;
     self.requestKey = key; self.image = nil; [self.operation cancel]; NSUInteger generation = ++self.generation;
     UIImage *source = self.source;
     PGOptics optics = {(float)size.width,(float)size.height,(float)self.radius,(float)self.band,(float)self.amount,0.82f,
-        (float)m.a,(float)m.b,(float)m.c,(float)m.d,(float)m.tx,(float)m.ty};
+        (float)m.a,(float)m.b,(float)m.c,(float)m.d,(float)m.tx,(float)m.ty,(float)self.bodyOpacity,self.bodyOpacity > 0 ? 1.035f : 1};
     __weak PGRefractionView *weak = self;
     NSBlockOperation *operation = [NSBlockOperation new]; __weak NSBlockOperation *weakOperation = operation;
     [operation addExecutionBlock:^{ @autoreleasepool {

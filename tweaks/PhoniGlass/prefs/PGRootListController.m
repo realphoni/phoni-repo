@@ -8,6 +8,7 @@
 @interface PGRootListController : PSListController
 @property(nonatomic) PGGlassSurface *preview;
 @property(nonatomic) UIImageView *previewBackground;
+@property(nonatomic) UISegmentedControl *previewSelector;
 @end
 @implementation PGRootListController
 - (NSArray *)specifiers {
@@ -15,7 +16,7 @@
 }
 - (void)viewDidLoad {
     [super viewDidLoad]; self.title = @"PhoniGlass";
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 190)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 230)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth; header.clipsToBounds = YES;
     header.backgroundColor = [UIColor colorWithRed:0.12 green:0.29 blue:0.31 alpha:1];
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(400, 200), YES, 1);
@@ -38,15 +39,22 @@
     UILabel *subtitle = [[UILabel alloc] initWithFrame:CGRectMake(45, 88, header.bounds.size.width - 90, 24)];
     subtitle.autoresizingMask = UIViewAutoresizingFlexibleWidth; subtitle.text = @"PhoniGlass · material preview";
     subtitle.font = [UIFont systemFontOfSize:12]; subtitle.textColor = [UIColor colorWithWhite:1 alpha:0.8]; [header addSubview:subtitle];
-    UILabel *caption = [[UILabel alloc] initWithFrame:CGRectMake(12, 157, header.bounds.size.width - 24, 20)];
+    self.previewSelector = [[UISegmentedControl alloc] initWithItems:@[@"Dock", @"Clock panel"]];
+    self.previewSelector.frame = CGRectMake(30, 151, header.bounds.size.width - 60, 28);
+    self.previewSelector.autoresizingMask = UIViewAutoresizingFlexibleWidth; self.previewSelector.tintColor = [UIColor whiteColor];
+    self.previewSelector.selectedSegmentIndex = 0;
+    [self.previewSelector addTarget:self action:@selector(previewChanged:) forControlEvents:UIControlEventValueChanged]; [header addSubview:self.previewSelector];
+    UILabel *caption = [[UILabel alloc] initWithFrame:CGRectMake(12, 193, header.bounds.size.width - 24, 20)];
     caption.autoresizingMask = UIViewAutoresizingFlexibleWidth; caption.text = @"Enable below to apply. Changes update live.";
     caption.textAlignment = NSTextAlignmentCenter; caption.font = [UIFont systemFontOfSize:11]; caption.textColor = [UIColor whiteColor]; [header addSubview:caption];
     UITableView *table = [self respondsToSelector:@selector(table)] ? [self table] : nil; table.tableHeaderView = header; [self updatePreview];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self updatePreview]; }
 - (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [self updatePreview]; }
+- (void)previewChanged:(UISegmentedControl *)sender { (void)sender; [self updatePreview]; }
 - (void)updatePreview {
-    [self.preview configure:PGReadSettings() area:PGAreaLockClock addBlur:!UIAccessibilityIsReduceTransparencyEnabled()];
+    PGArea area = self.previewSelector.selectedSegmentIndex == 1 ? PGAreaLockClock : PGAreaDock;
+    [self.preview configure:PGReadSettings() area:area addBlur:!UIAccessibilityIsReduceTransparencyEnabled()];
     CGAffineTransform mapping;
     if (PGImageMapping(self.preview, self.previewBackground, self.previewBackground.image, UIViewContentModeScaleToFill, &mapping))
         [self.preview setRefractionImage:self.previewBackground.image mapping:mapping];

@@ -12,7 +12,8 @@ NSDictionary *PGDefaults(void) {
              @"ControlCenter": @YES, @"Notifications": @YES, @"LockClock": @YES,
              @"Strength": @0.65, @"EdgeBrightness": @0.75, @"DockInset": @10,
              @"Material": @"auto", @"Blur": @YES, @"Refraction": @YES,
-             @"RefractionAmount": @3.5, @"RefractionBand": @12};
+             @"RefractionAmount": @3.5, @"RefractionBand": @12,
+             @"BackdropRefraction": @YES, @"DockFullReflection": @YES, @"DockReflectionOpacity": @0.68};
 }
 
 NSDictionary *PGReadSettings(void) {
@@ -63,6 +64,7 @@ NSString *PGAreaKey(PGArea area) {
 @property(nonatomic) UIImage *refractionImage;
 @property(nonatomic) CGAffineTransform refractionMapping;
 @property(nonatomic) NSDictionary *renderSettings;
+@property(nonatomic) PGArea area;
 @end
 
 @implementation PGGlassSurface
@@ -92,7 +94,8 @@ NSString *PGAreaKey(PGArea area) {
 }
 - (void)configure:(NSDictionary *)settings area:(PGArea)area addBlur:(BOOL)addBlur {
     self.renderSettings = settings;
-    BOOL canRefract = area == PGAreaDock || area == PGAreaFolderIcon || area == PGAreaOpenFolder || area == PGAreaLockClock;
+    self.area = area;
+    BOOL canRefract = area != PGAreaControlCenter && area != PGAreaNotification ? YES : [settings[@"BackdropRefraction"] boolValue];
     BOOL refract = canRefract && [settings[@"Refraction"] boolValue] && !UIAccessibilityIsReduceTransparencyEnabled() && !NSProcessInfo.processInfo.lowPowerModeEnabled;
     if (refract && !self.refractionView) { self.refractionView = [[PGRefractionView alloc] initWithFrame:self.bounds]; [self addSubview:self.refractionView]; }
     if (!refract && self.refractionView) { [self.refractionView clearRefraction]; [self.refractionView removeFromSuperview]; self.refractionView = nil; self.refractionImage = nil; }
@@ -111,7 +114,8 @@ NSString *PGAreaKey(PGArea area) {
     // Drop unused backdrops, rather than keep a hidden live blur around.
     if (!blur && self.blurView) { [self.blurView removeFromSuperview]; self.blurView = nil; self.blurStyle = -1; }
     CGFloat strength = PGNumber(settings, @"Strength", 0, 1), edge = PGNumber(settings, @"EdgeBrightness", 0, 1);
-    NSString *signature = [NSString stringWithFormat:@"%.4f:%.4f:%ld:%d:%d", strength, edge, (long)style, addBlur, blur];
+    BOOL fullDock = area == PGAreaDock && [settings[@"DockFullReflection"] boolValue];
+    NSString *signature = [NSString stringWithFormat:@"%.4f:%.4f:%ld:%d:%d:%d", strength, edge, (long)style, addBlur, blur, fullDock];
     if ([signature isEqualToString:self.signature]) return;
     self.signature = signature;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
@@ -126,6 +130,16 @@ NSString *PGAreaKey(PGArea area) {
         (id)[UIColor colorWithWhite:0 alpha:0.16 * edge].CGColor,
         (id)[UIColor colorWithWhite:1 alpha:0.50 * edge].CGColor];
     self.innerEdge.strokeColor = [UIColor colorWithWhite:1 alpha:0.13 * edge].CGColor;
+    if (fullDock) {
+        self.sheen.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.08*strength].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.06*strength].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.065*strength].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.08*strength].CGColor];
+        self.rim.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.85*edge].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.65*edge].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.70*edge].CGColor,
+            (id)[UIColor colorWithWhite:1 alpha:0.85*edge].CGColor];
+    }
     self.backgroundColor = addBlur && !blur ? [UIColor colorWithWhite:style == UIBlurEffectStyleDark ? 0.05 : 1 alpha:0.20] : [UIColor clearColor];
     [CATransaction commit]; [self setNeedsLayout];
 }
@@ -153,7 +167,8 @@ NSString *PGAreaKey(PGArea area) {
     self.layer.cornerRadius = radius; self.blurView.frame = self.bounds;
     self.refractionView.frame = self.bounds;
     if (self.refractionImage) [self.refractionView useImage:self.refractionImage mapping:self.refractionMapping radius:radius
-        amount:PGNumber(self.renderSettings, @"RefractionAmount", 0, 8) band:PGNumber(self.renderSettings, @"RefractionBand", 4, 24)];
+        amount:PGNumber(self.renderSettings, @"RefractionAmount", 0, 8) band:PGNumber(self.renderSettings, @"RefractionBand", 4, 24)
+        bodyOpacity:self.area == PGAreaDock && [self.renderSettings[@"DockFullReflection"] boolValue] ? PGNumber(self.renderSettings,@"DockReflectionOpacity",0.15,0.9) : 0];
     self.sheen.frame = self.bounds; self.rim.frame = self.bounds; self.rimMask.frame = self.bounds;
     self.rimMask.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 0.65, 0.65) cornerRadius:MAX(0, radius - 0.65)].CGPath;
     self.innerEdge.frame = self.bounds;

@@ -1,4 +1,5 @@
 #include "../tweaks/PhoniGlass/PGOptics.h"
+#include "../tweaks/PhoniGlass/PGSnapshotPolicy.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@ int main(int argc, char **argv) {
         uint8_t *u = uniform + (y * W + x) * 4; u[0] = 50; u[1] = 100; u[2] = 150; u[3] = 255;
     }
     PGTexture texture = {src,sizeof(src),W,H,W*4};
-    PGOptics p = {W,H,28,18,7,1,1.0f/W,0,0,1.0f/H,0,0};
+    PGOptics p = {W,H,28,18,7,1,1.0f/W,0,0,1.0f/H,0,0,0,1};
     assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
     // The core remains untouched; anti-aliased corners are clipped.
     assert(out[(H/2*W+W/2)*4+3] == 0); assert(out[3] == 0);
@@ -54,6 +55,24 @@ int main(int argc, char **argv) {
     p.tx=-1; p.ty=1; assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
     uint8_t padded[4*4*5]; memset(padded,255,sizeof(padded));
     PGTexture padding={padded,sizeof(padded),4,4,20}; assert(PGRenderRefraction(padding,out,sizeof(out),W,H,p));
-    puts("PhoniGlass optics passed: actual pixel shift, corner/center masks, symmetry, premultiplied alpha, zero-strength, crop clamps, malformed inputs");
+    // Dock mode samples the center and every edge, with magnification across the full face.
+    texture.rgba=src; p.tx=0; p.ty=0; p.bodyOpacity=0.68f; p.magnification=1.035f;
+    assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    assert(out[(H/2*W+W/2)*4+3]>160);
+    assert(out[(1*W+W/2)*4+3]>160 && out[((H-2)*W+W/2)*4+3]>160);
+    assert(out[left+3]>160 && out[right+3]>160);
+    assert(out[3]==0);
+    for(unsigned i=0;i<W*H;++i)for(unsigned c=0;c<3;++c)assert(out[i*4+c]<=out[i*4+3]);
+    p.magnification=NAN; assert(!PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    p.magnification=1; p.bodyOpacity=2; assert(!PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    // Unknown/locked state denies capture; a pre-lock result cannot become valid after unlock.
+    PGSnapshotPolicy policy; PGSnapshotInit(&policy); assert(PGSnapshotTicket(&policy)==0);
+    PGSnapshotObserve(&policy,true); uint64_t beforeLock=PGSnapshotTicket(&policy); assert(PGSnapshotAccept(&policy,beforeLock));
+    PGSnapshotObserve(&policy,false); assert(!PGSnapshotAccept(&policy,beforeLock)); assert(!PGSnapshotTicket(&policy));
+    PGSnapshotObserve(&policy,true); assert(!PGSnapshotAccept(&policy,beforeLock));
+    uint64_t newSession=PGSnapshotTicket(&policy); assert(PGSnapshotAccept(&policy,newSession));
+    PGSnapshotInvalidate(&policy); assert(!PGSnapshotAccept(&policy,newSession));
+    policy.generation=UINT64_MAX; PGSnapshotInvalidate(&policy); assert(policy.generation==1);
+    puts("PhoniGlass tests passed: edge/full-face optics, center/all-edge coverage, premultiplied alpha, input bounds, stale snapshot rejection across lock/unlock/dismissal");
     return 0;
 }

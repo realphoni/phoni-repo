@@ -6,6 +6,7 @@
 #import <math.h>
 #import "PGGlass.h"
 #import "PGRefraction.h"
+#import "PGSceneCapture.h"
 
 @interface SBDockView : UIView @end
 @interface SBFolderIconBackgroundView : UIView @end
@@ -27,6 +28,10 @@
 @interface SBFLockScreenDateView : UIView
 @property(nonatomic, readonly) CGFloat contentAlpha;
 @end
+@interface CCUIModularControlCenterOverlayViewController : UIViewController @end
+@interface NCNotificationViewController : UIViewController @end
+@interface SBDashBoardViewController : UIViewController @end
+@interface SBLockScreenManager : NSObject @end
 
 static NSDictionary *PGSettings;
 static NSHashTable<UIView *> *PGTracked;
@@ -40,15 +45,23 @@ static UIImageView *PGWallpaperImageView(UIView *view, NSUInteger depth, NSUInte
     return nil;
 }
 static void PGSupplyWallpaper(PGGlassSurface *surface, PGArea area) {
-    BOOL supported = area == PGAreaDock || area == PGAreaFolderIcon || area == PGAreaOpenFolder || area == PGAreaLockClock;
+    BOOL scene = area == PGAreaControlCenter || area == PGAreaNotification;
+    BOOL supported = !scene || [PGSettings[@"BackdropRefraction"] boolValue];
     if (!supported || ![PGSettings[@"Refraction"] boolValue] || NSProcessInfo.processInfo.lowPowerModeEnabled) {
         [surface setRefractionImage:nil mapping:CGAffineTransformIdentity]; return;
     }
+    if (scene && !PGSceneIsLocked()) {
+        UIImage *image = nil; CGAffineTransform mapping;
+        if (PGSceneSource(surface,area,&image,&mapping)) [surface setRefractionImage:image mapping:mapping];
+        else [surface setRefractionImage:nil mapping:CGAffineTransformIdentity];
+        return;
+    }
     Class cls = NSClassFromString(@"SBWallpaperController");
     SBWallpaperController *controller = [cls respondsToSelector:@selector(sharedInstance)] ? [cls sharedInstance] : nil;
-    SEL selector = area == PGAreaLockClock ? @selector(lockscreenWallpaperView) : @selector(homescreenWallpaperView);
+    BOOL lockWallpaper = area == PGAreaLockClock || scene;
+    SEL selector = lockWallpaper ? @selector(lockscreenWallpaperView) : @selector(homescreenWallpaperView);
     SBFWallpaperView *wallpaper = nil;
-    if ([controller respondsToSelector:selector]) wallpaper = area == PGAreaLockClock ? controller.lockscreenWallpaperView : controller.homescreenWallpaperView;
+    if ([controller respondsToSelector:selector]) wallpaper = lockWallpaper ? controller.lockscreenWallpaperView : controller.homescreenWallpaperView;
     if (!wallpaper && [controller respondsToSelector:@selector(sharedWallpaperView)]) wallpaper = controller.sharedWallpaperView;
     if (![wallpaper isKindOfClass:[UIView class]]) { [surface setRefractionImage:nil mapping:CGAffineTransformIdentity]; return; }
     UIView *content = [wallpaper respondsToSelector:@selector(contentView)] ? wallpaper.contentView : wallpaper;
@@ -161,8 +174,20 @@ static void PGStyleClock(SBFLockScreenDateView *view) {
         attachment.surface.alpha = isfinite(alpha) ? MAX(0, MIN(1, alpha)) : 1;
     }
 }
+static void PGClearCapturedSurfaces(void) {
+    for (UIView *view in PGTracked.allObjects) {
+        NSNumber *kind = objc_getAssociatedObject(view,&PGAreaKeyStorage);
+        if (kind && (kind.integerValue == PGAreaControlCenter || kind.integerValue == PGAreaNotification)) {
+            PGAttachment *attachment = objc_getAssociatedObject(view,&PGAttachmentKey);
+            [attachment.surface setRefractionImage:nil mapping:CGAffineTransformIdentity];
+        }
+    }
+}
 static void PGRefreshAll(void) {
     PGSettings = PGReadSettings();
+    PGSceneConfigure(PGSettings, ^{ PGClearCapturedSurfaces(); }, ^{
+        dispatch_async(dispatch_get_main_queue(), ^{ PGRefreshAll(); });
+    });
     for (UIView *view in PGTracked.allObjects) {
         NSNumber *kind = objc_getAssociatedObject(view, &PGAreaKeyStorage); if (!kind) continue;
         switch ((PGArea)kind.integerValue) {
@@ -228,9 +253,65 @@ static void PGReload(CFNotificationCenterRef center, void *observer, CFStringRef
 %end
 %end
 
+%group PGPresentationHooks
+%hook CCUIModularControlCenterOverlayViewController
+- (id)_beginPresentationAnimated:(BOOL)animated interactive:(BOOL)interactive {
+    PGSceneBegin(self,PGAreaControlCenter); return %orig;
+}
+- (void)beginPresentationWithLocation:(CGPoint)location translation:(CGPoint)translation velocity:(CGPoint)velocity {
+    PGSceneBegin(self,PGAreaControlCenter); %orig;
+}
+- (void)viewDidAppear:(BOOL)animated { %orig; dispatch_async(dispatch_get_main_queue(), ^{ PGRefreshAll(); }); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; PGSceneEnd(self); }
+- (void)_endDismissalWithUUID:(id)uuid animated:(BOOL)animated success:(BOOL)success {
+    %orig; if (success) PGSceneEnd(self);
+}
+- (void)_endPresentationWithUUID:(id)uuid success:(BOOL)success {
+    %orig; if (!success) PGSceneEnd(self);
+}
+- (void)cancelPresentationWithLocation:(CGPoint)location translation:(CGPoint)translation velocity:(CGPoint)velocity {
+    %orig; PGSceneEnd(self);
+}
+%end
+%end
+%group PGNotificationPresentationHooks
+%hook NCNotificationViewController
+- (void)viewWillAppear:(BOOL)animated { PGSceneBegin(self,PGAreaNotification); %orig; }
+- (void)viewDidAppear:(BOOL)animated { %orig; dispatch_async(dispatch_get_main_queue(), ^{ PGRefreshAll(); }); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; PGSceneEnd(self); }
+%end
+%end
+%group PGDashboardPresentationHooks
+%hook SBDashBoardViewController
+- (void)viewWillAppear:(BOOL)animated { PGSceneBegin(self,PGAreaNotification); %orig; }
+- (void)viewDidDisappear:(BOOL)animated { %orig; PGSceneEnd(self); }
+%end
+%end
+%group PGLockObservationHooks
+%hook SBLockScreenManager
+- (void)_reallySetUILocked:(BOOL)locked {
+    if (locked) PGSceneLockChanged(YES);
+    %orig;
+    if (!locked) PGSceneLockChanged(NO);
+}
+- (void)_setUILocked:(BOOL)locked {
+    if (locked) PGSceneLockChanged(YES);
+    %orig;
+    if (!locked) PGSceneLockChanged(NO);
+}
+- (void)lockUIFromSource:(int)source withOptions:(id)options {
+    PGSceneLockChanged(YES); %orig;
+}
+- (void)lockUIFromSource:(int)source withOptions:(id)options completion:(id)completion {
+    PGSceneLockChanged(YES); %orig;
+}
+%end
+%end
+
 static void PGInstallHooks(void) {
     // Some SpringBoard frameworks load lazily. Initialize each group only after its class exists.
     static BOOL dock, folderIcon, openFolder, controlCenter, notification, clock, wallpaper;
+    static BOOL presentation, notificationPresentation, dashboardPresentation, lockObservation;
     if (!dock && NSClassFromString(@"SBDockView")) { %init(PGDockHooks); dock = YES; }
     if (!folderIcon && NSClassFromString(@"SBFolderIconBackgroundView")) { %init(PGFolderIconHooks); folderIcon = YES; }
     if (!openFolder && NSClassFromString(@"SBFolderBackgroundView")) { %init(PGOpenFolderHooks); openFolder = YES; }
@@ -238,6 +319,10 @@ static void PGInstallHooks(void) {
     if (!notification && NSClassFromString(@"NCNotificationShortLookView")) { %init(PGNotificationHooks); notification = YES; }
     if (!clock && NSClassFromString(@"SBFLockScreenDateView")) { %init(PGClockHooks); clock = YES; }
     if (!wallpaper && NSClassFromString(@"SBWallpaperController")) { %init(PGWallpaperHooks); wallpaper = YES; }
+    if (!presentation && NSClassFromString(@"CCUIModularControlCenterOverlayViewController")) { %init(PGPresentationHooks); presentation = YES; }
+    if (!notificationPresentation && NSClassFromString(@"NCNotificationViewController")) { %init(PGNotificationPresentationHooks); notificationPresentation = YES; }
+    if (!dashboardPresentation && NSClassFromString(@"SBDashBoardViewController")) { %init(PGDashboardPresentationHooks); dashboardPresentation = YES; }
+    if (!lockObservation && NSClassFromString(@"SBLockScreenManager")) { %init(PGLockObservationHooks); lockObservation = YES; }
 }
 static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
     (void)header; (void)slide;
@@ -249,6 +334,7 @@ static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
         if ([NSProcessInfo processInfo].operatingSystemVersion.majorVersion != 12) return;
         PGSettings = PGReadSettings(); PGTracked = [NSHashTable weakObjectsHashTable]; atomic_init(&PGInstallQueued, false);
         dispatch_async(dispatch_get_main_queue(), ^{
+            PGRefreshAll();
             PGInstallHooks();
             [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) { PGRefreshAll(); }];
             [[NSNotificationCenter defaultCenter] addObserverForName:NSProcessInfoPowerStateDidChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) { PGRefreshAll(); }];

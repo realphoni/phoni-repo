@@ -17,9 +17,9 @@ bool PGRenderRefraction(PGTexture src, uint8_t *dst, size_t length, size_t width
     if (!src.rgba || !dst || !src.width || !src.height || src.width > 4096 || src.height > 4096 ||
         src.stride < src.width * 4 || src.stride > SIZE_MAX / src.height || src.length < src.stride * src.height ||
         !width || !height || width > 2048 || height > 2048 || width * height > 262144 || length < width * height * 4) return false;
-    float fields[] = {p.width,p.height,p.radius,p.band,p.amount,p.opacity,p.a,p.b,p.c,p.d,p.tx,p.ty};
+    float fields[] = {p.width,p.height,p.radius,p.band,p.amount,p.opacity,p.a,p.b,p.c,p.d,p.tx,p.ty,p.bodyOpacity,p.magnification};
     for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) if (!isfinite(fields[i])) return false;
-    if (p.width < 4 || p.height < 4 || p.width > 4096 || p.height > 4096 || p.band <= 0 || p.band > 64 || p.amount < 0 || p.amount > 12) return false;
+    if (p.width < 4 || p.height < 4 || p.width > 4096 || p.height > 4096 || p.band <= 0 || p.band > 64 || p.amount < 0 || p.amount > 12 || p.bodyOpacity < 0 || p.bodyOpacity > 1 || p.magnification < 1 || p.magnification > 1.15f) return false;
     // Reject absurd external transforms before multiplication can overflow coordinates.
     if (fabsf(p.a) > 16 || fabsf(p.b) > 16 || fabsf(p.c) > 16 || fabsf(p.d) > 16 || fabsf(p.tx) > 16 || fabsf(p.ty) > 16) return false;
     memset(dst, 0, width * height * 4);
@@ -35,17 +35,18 @@ bool PGRenderRefraction(PGTexture src, uint8_t *dst, size_t length, size_t width
         float qx = fabsf(cx) - (p.width * 0.5f - radius), qy = fabsf(cy) - (p.height * 0.5f - radius);
         float ox = fmaxf(qx, 0), oy = fmaxf(qy, 0), outside = sqrtf(ox * ox + oy * oy);
         float distance = outside + fminf(fmaxf(qx, qy), 0) - radius;
-        if (distance > pixel * 0.5f || distance <= -band) continue;
+        if (distance > pixel * 0.5f || (distance <= -band && p.bodyOpacity == 0)) continue;
         float nx = 0, ny = 0;
         if (outside > 0.00001f) { nx = ox / outside; ny = oy / outside; }
         else if (qx > qy) nx = 1; else ny = 1;
         nx = copysignf(nx, cx); ny = copysignf(ny, cy);
         float t = clamp(1 + distance / band, 0, 1);
         float shift = amount * t * t;
-        float sx = px - nx * shift, sy = py - ny * shift;
+        float sx = p.width * 0.5f + cx / p.magnification - nx * shift;
+        float sy = p.height * 0.5f + cy / p.magnification - ny * shift;
         float u = p.a * sx + p.c * sy + p.tx, v = p.b * sx + p.d * sy + p.ty;
         float coverage = clamp(0.5f - distance / pixel, 0, 1);
-        float alpha = opacity * t * t * coverage;
+        float alpha = (p.bodyOpacity + (opacity - p.bodyOpacity) * t * t) * coverage;
         uint8_t *out = dst + (y * width + x) * 4;
         for (unsigned channel = 0; channel < 4; ++channel)
             out[channel] = (uint8_t)clamp(roundf(sample(src, u, v, channel) * alpha), 0, 255);
