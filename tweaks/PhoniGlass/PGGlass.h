@@ -17,6 +17,7 @@ FOUNDATION_EXPORT NSString *PGAreaKey(PGArea area);
 @interface PGGlassSurface : UIView
 @property(nonatomic) CGFloat glassRadius;
 @property(nonatomic) BOOL pressed;
+@property(nonatomic,readonly) BOOL usesLiveRefraction;
 - (void)configure:(NSDictionary *)settings area:(PGArea)area addBlur:(BOOL)addBlur;
 - (void)setRefractionImage:(UIImage *)image mapping:(CGAffineTransform)mapping;
 @end
