@@ -1,0 +1,210 @@
+#import <UIKit/UIKit.h>
+#import <CoreFoundation/CoreFoundation.h>
+#import <objc/runtime.h>
+#import <mach-o/dyld.h>
+#import <stdatomic.h>
+#import <math.h>
+#import "PGGlass.h"
+
+@interface SBDockView : UIView @end
+@interface SBFolderIconBackgroundView : UIView @end
+@interface SBFolderBackgroundView : UIView @end
+@interface CCUIContentModuleBackgroundView : UIView @end
+@interface NCNotificationShortLookView : UIView
+@property(nonatomic) CGFloat cornerRadius;
+@end
+@interface SBFLockScreenDateView : UIView
+@property(nonatomic, readonly) CGFloat contentAlpha;
+@end
+
+static NSDictionary *PGSettings;
+static NSHashTable<UIView *> *PGTracked;
+static char PGAttachmentKey, PGAreaKeyStorage;
+static _Atomic bool PGInstallQueued;
+
+// Only inspect known object ivars. Unknown layouts fall back to their native appearance.
+static UIView *PGField(id owner, const char *name) {
+    if (!owner) return nil;
+    Ivar field = class_getInstanceVariable([owner class], name);
+    const char *type = field ? ivar_getTypeEncoding(field) : NULL;
+    if (!type || type[0] != '@') return nil;
+    id value = object_getIvar(owner, field);
+    return [value isKindOfClass:[UIView class]] ? value : nil;
+}
+
+@interface PGAttachment : NSObject
+@property(nonatomic) PGGlassSurface *surface;
+@property(nonatomic) NSMapTable<UIView *, NSNumber *> *hiddenViews;
+- (void)hideNative:(UIView *)view;
+- (void)restore;
+@end
+@implementation PGAttachment
+- (instancetype)init {
+    if ((self = [super init])) { _surface = [[PGGlassSurface alloc] initWithFrame:CGRectZero]; _hiddenViews = [NSMapTable weakToStrongObjectsMapTable]; }
+    return self;
+}
+- (void)hideNative:(UIView *)view {
+    if (!view) return;
+    if (![self.hiddenViews objectForKey:view]) [self.hiddenViews setObject:@(view.hidden) forKey:view];
+    view.hidden = YES;
+}
+- (void)restore {
+    for (UIView *view in self.hiddenViews.keyEnumerator.allObjects) view.hidden = [self.hiddenViews objectForKey:view].boolValue;
+    [self.hiddenViews removeAllObjects]; [self.surface removeFromSuperview];
+}
+@end
+
+static BOOL PGEnabled(PGArea area) {
+    return [PGSettings[@"Enabled"] boolValue] && [PGSettings[PGAreaKey(area)] boolValue] && !UIAccessibilityIsReduceTransparencyEnabled();
+}
+static void PGRemove(UIView *owner) {
+    PGAttachment *attachment = objc_getAssociatedObject(owner, &PGAttachmentKey);
+    [attachment restore]; objc_setAssociatedObject(owner, &PGAttachmentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static PGAttachment *PGApply(UIView *owner, UIView *host, PGArea area, CGRect frame, CGFloat radius, BOOL blur, BOOL behindContent) {
+    [PGTracked addObject:owner];
+    objc_setAssociatedObject(owner, &PGAreaKeyStorage, @(area), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([host isKindOfClass:[UIVisualEffectView class]]) { host = ((UIVisualEffectView *)host).contentView; frame = host.bounds; }
+    if (!PGEnabled(area) || !host || !PGValidBounds(frame)) { PGRemove(owner); return nil; }
+    PGAttachment *attachment = objc_getAssociatedObject(owner, &PGAttachmentKey);
+    if (!attachment) {
+        attachment = [PGAttachment new]; objc_setAssociatedObject(owner, &PGAttachmentKey, attachment, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    PGGlassSurface *surface = attachment.surface;
+    if (surface.superview != host) {
+        [surface removeFromSuperview];
+        if (behindContent) [host insertSubview:surface atIndex:0]; else [host addSubview:surface];
+    }
+    if (behindContent && host.subviews.firstObject != surface) [host insertSubview:surface atIndex:0];
+    else if (!behindContent && host.subviews.lastObject != surface) [host bringSubviewToFront:surface];
+    surface.frame = frame; surface.glassRadius = radius;
+    [surface configure:PGSettings area:area addBlur:blur];
+    return attachment;
+}
+
+static void PGStyleDock(SBDockView *view) {
+    UIView *background = PGField(view, "_backgroundView");
+    CGRect frame = background && background.superview ? [background convertRect:background.bounds toView:view] : CGRectZero;
+    CGFloat inset = PGNumber(PGSettings, @"DockInset", 0, 24);
+    frame = CGRectInset(frame, inset, inset > 0 ? 5 : 0);
+    PGAttachment *attachment = PGApply(view, background ? view : nil, PGAreaDock, frame, 28, YES, YES);
+    if (attachment) {
+        [attachment hideNative:background]; [attachment hideNative:PGField(view, "_backgroundImageView")];
+        attachment.surface.alpha = background.alpha;
+    }
+}
+static void PGStyleFolderIcon(UIView *view) {
+    // This class is the folder tile's backdrop, not its miniature icon grid.
+    PGApply(view, view, PGAreaFolderIcon, view.bounds, 13, NO, NO);
+}
+static void PGStyleOpenFolder(UIView *view) {
+    PGApply(view, view, PGAreaOpenFolder, view.bounds, 38, NO, NO);
+}
+static void PGStyleControlCenter(UIView *view) {
+    // Decorate the module's background, so slider tracks, symbols and selected colors stay native.
+    PGApply(view, view, PGAreaControlCenter, view.bounds, 19, NO, NO);
+}
+static void PGStyleNotification(NCNotificationShortLookView *view) {
+    UIView *background = PGField(view, "_backgroundView");
+    CGFloat radius = [view respondsToSelector:@selector(cornerRadius)] ? view.cornerRadius : 13;
+    if (!(radius > 0) || !isfinite(radius)) radius = 13;
+    PGApply(view, background, PGAreaNotification, background.bounds, radius, NO, NO);
+}
+static void PGStyleClock(SBFLockScreenDateView *view) {
+    CGRect frame = CGRectInset(view.bounds, 16, 0);
+    if (frame.size.height < 60) frame = CGRectZero;
+    PGAttachment *attachment = PGApply(view, view, PGAreaLockClock, frame, 28, YES, YES);
+    // Follow the system's clock fades; never replace time/date labels or authentication views.
+    if (attachment) {
+        CGFloat alpha = [view respondsToSelector:@selector(contentAlpha)] ? view.contentAlpha : 1;
+        attachment.surface.alpha = isfinite(alpha) ? MAX(0, MIN(1, alpha)) : 1;
+    }
+}
+static void PGRefreshAll(void) {
+    PGSettings = PGReadSettings();
+    for (UIView *view in PGTracked.allObjects) {
+        NSNumber *kind = objc_getAssociatedObject(view, &PGAreaKeyStorage); if (!kind) continue;
+        switch ((PGArea)kind.integerValue) {
+            case PGAreaDock: PGStyleDock((SBDockView *)view); break;
+            case PGAreaFolderIcon: PGStyleFolderIcon(view); break;
+            case PGAreaOpenFolder: PGStyleOpenFolder(view); break;
+            case PGAreaControlCenter: PGStyleControlCenter(view); break;
+            case PGAreaNotification: PGStyleNotification((NCNotificationShortLookView *)view); break;
+            case PGAreaLockClock: PGStyleClock((SBFLockScreenDateView *)view); break;
+        }
+    }
+}
+static void PGReload(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef info) {
+    (void)center; (void)observer; (void)name; (void)object; (void)info;
+    dispatch_async(dispatch_get_main_queue(), ^{ PGRefreshAll(); });
+}
+
+%group PGDockHooks
+%hook SBDockView
+- (void)layoutSubviews { %orig; PGStyleDock(self); }
+- (void)setBackgroundAlpha:(CGFloat)alpha {
+    %orig;
+    PGAttachment *attachment = objc_getAssociatedObject(self, &PGAttachmentKey); attachment.surface.alpha = alpha;
+}
+%end
+%end
+%group PGFolderIconHooks
+%hook SBFolderIconBackgroundView
+- (void)layoutSubviews { %orig; PGStyleFolderIcon(self); }
+%end
+%end
+%group PGOpenFolderHooks
+%hook SBFolderBackgroundView
+- (void)layoutSubviews { %orig; PGStyleOpenFolder(self); }
+%end
+%end
+%group PGControlCenterHooks
+%hook CCUIContentModuleBackgroundView
+- (void)layoutSubviews { %orig; PGStyleControlCenter(self); }
+%end
+%end
+%group PGNotificationHooks
+%hook NCNotificationShortLookView
+- (void)layoutSubviews { %orig; PGStyleNotification(self); }
+- (void)setBackgroundView:(UIView *)view { %orig; PGStyleNotification(self); }
+- (void)setHighlighted:(BOOL)highlighted {
+    %orig;
+    PGAttachment *attachment = objc_getAssociatedObject(self, &PGAttachmentKey); attachment.surface.pressed = highlighted;
+}
+%end
+%end
+%group PGClockHooks
+%hook SBFLockScreenDateView
+- (void)layoutSubviews { %orig; PGStyleClock(self); }
+- (void)_updateLabelAlpha { %orig; PGStyleClock(self); }
+%end
+%end
+
+static void PGInstallHooks(void) {
+    // Some SpringBoard frameworks load lazily. Initialize each group only after its class exists.
+    static BOOL dock, folderIcon, openFolder, controlCenter, notification, clock;
+    if (!dock && NSClassFromString(@"SBDockView")) { %init(PGDockHooks); dock = YES; }
+    if (!folderIcon && NSClassFromString(@"SBFolderIconBackgroundView")) { %init(PGFolderIconHooks); folderIcon = YES; }
+    if (!openFolder && NSClassFromString(@"SBFolderBackgroundView")) { %init(PGOpenFolderHooks); openFolder = YES; }
+    if (!controlCenter && NSClassFromString(@"CCUIContentModuleBackgroundView")) { %init(PGControlCenterHooks); controlCenter = YES; }
+    if (!notification && NSClassFromString(@"NCNotificationShortLookView")) { %init(PGNotificationHooks); notification = YES; }
+    if (!clock && NSClassFromString(@"SBFLockScreenDateView")) { %init(PGClockHooks); clock = YES; }
+}
+static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
+    (void)header; (void)slide;
+    if (atomic_exchange(&PGInstallQueued, true)) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ atomic_store(&PGInstallQueued, false); PGInstallHooks(); });
+}
+%ctor {
+    @autoreleasepool {
+        if ([NSProcessInfo processInfo].operatingSystemVersion.majorVersion != 12) return;
+        PGSettings = PGReadSettings(); PGTracked = [NSHashTable weakObjectsHashTable]; atomic_init(&PGInstallQueued, false);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PGInstallHooks();
+            [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) { PGRefreshAll(); }];
+        });
+        _dyld_register_func_for_add_image(PGImageAdded);
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PGReload,
+            (__bridge CFStringRef)PGPreferencesChanged, NULL, CFNotificationSuspensionBehaviorCoalesce);
+    }
+}

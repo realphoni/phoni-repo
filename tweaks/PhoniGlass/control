@@ -1,0 +1,17 @@
+Package: com.phoni.phoniglass
+Name: PhoniGlass
+Version: 0.1.0~beta1
+Architecture: iphoneos-arm
+Description: A Liquid Glass-inspired look for iOS 12.
+ Adds glass highlights to folders, Control Center, and notification cards,
+ a floating glass dock, and a glass panel behind the lock-screen clock.
+ Settings > PhoniGlass has a preview and individual switches for each area.
+ Disabled by default: enable it in Settings after installing.
+ Uses iOS 12 blur and layered highlights, not Apple's iOS 26 renderer.
+ First beta: compiled and package-checked; appearance, performance, and
+ compatibility with other tweaks still need testing on a physical iPhone.
+Maintainer: Phoni
+Author: Phoni
+Section: Tweaks
+Tag: role::enduser
+Depends: mobilesubstrate, preferenceloader, firmware (>= 12.0), firmware (<< 13.0)
