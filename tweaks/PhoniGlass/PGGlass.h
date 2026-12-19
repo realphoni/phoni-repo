@@ -18,4 +18,5 @@ FOUNDATION_EXPORT NSString *PGAreaKey(PGArea area);
 @property(nonatomic) CGFloat glassRadius;
 @property(nonatomic) BOOL pressed;
 - (void)configure:(NSDictionary *)settings area:(PGArea)area addBlur:(BOOL)addBlur;
+- (void)setRefractionImage:(UIImage *)image mapping:(CGAffineTransform)mapping;
 @end

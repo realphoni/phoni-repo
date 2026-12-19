@@ -292,7 +292,81 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>First beta</string>
+			<string>Wallpaper refraction</string>
+			<key>footerText</key>
+			<string>Bends wallpaper near the edges of the dock, folders, and clock. Control Center and notification cards keep their existing effect. Low Power Mode pauses refraction.</string>
+		</dict>
+		<dict>
+			<key>defaults</key>
+			<string>com.phoni.phoniglass</string>
+			<key>PostNotification</key>
+			<string>com.phoni.phoniglass/changed</string>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Refraction</string>
+			<key>key</key>
+			<string>Refraction</string>
+			<key>default</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>defaults</key>
+			<string>com.phoni.phoniglass</string>
+			<key>PostNotification</key>
+			<string>com.phoni.phoniglass/changed</string>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>Refraction strength</string>
+			<key>key</key>
+			<string>RefractionAmount</string>
+			<key>default</key>
+			<real>3.5</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>8.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>defaults</key>
+			<string>com.phoni.phoniglass</string>
+			<key>PostNotification</key>
+			<string>com.phoni.phoniglass/changed</string>
+			<key>get</key>
+			<string>readPreferenceValue:</string>
+			<key>set</key>
+			<string>setPreferenceValue:specifier:</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>Refracting edge width</string>
+			<key>key</key>
+			<string>RefractionBand</string>
+			<key>default</key>
+			<real>12.0</real>
+			<key>min</key>
+			<real>4.0</real>
+			<key>max</key>
+			<real>24.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Beta 2</string>
 			<key>footerText</key>
 			<string>Appearance and performance still need testing on your phone. Reduce Transparency turns off the effects. Changes apply live.</string>
 		</dict>

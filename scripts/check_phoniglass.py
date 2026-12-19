@@ -67,9 +67,11 @@ def check(path):
         assert injection == {'Filter': {'Bundles': ['com.apple.springboard']}}
         root = plistlib.loads(archive.extractfile(files[required[4]]).read())
         settings = {item['key']: item for item in root['items'] if 'key' in item}
-        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur'}
+        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur', 'Refraction', 'RefractionAmount', 'RefractionBand'}
         assert set(settings) == expected, 'Missing or unexpected Settings controls'
         assert settings['Enabled']['default'] is False, 'First beta must start disabled'
+        assert settings['Refraction']['default'] is True
+        assert fields['Version'] == '0.1.0~beta2'
         for key in ['Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock']:
             assert settings[key]['default'] is True
         for key, specifier in settings.items():
@@ -87,7 +89,9 @@ def check(path):
         tweak = archive.extractfile(files[required[0]]).read()
         for name in ['SBDockView', 'SBFolderIconBackgroundView', 'SBFolderBackgroundView', 'CCUIContentModuleBackgroundView', 'NCNotificationShortLookView', 'SBFLockScreenDateView']:
             assert name.encode() in tweak, 'Missing integration: ' + name
-    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 12 Settings controls, disabled by default:', path.name)
+        for name in ['PGRenderRefraction', 'PGRefractionView', 'SBWallpaperController']:
+            assert name.encode() in tweak, 'Missing wallpaper refraction renderer: ' + name
+    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 15 Settings controls, disabled by default:', path.name)
 
 
 if __name__ == '__main__':

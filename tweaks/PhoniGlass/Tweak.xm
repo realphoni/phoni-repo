@@ -5,6 +5,7 @@
 #import <stdatomic.h>
 #import <math.h>
 #import "PGGlass.h"
+#import "PGRefraction.h"
 
 @interface SBDockView : UIView @end
 @interface SBFolderIconBackgroundView : UIView @end
@@ -12,6 +13,16 @@
 @interface CCUIContentModuleBackgroundView : UIView @end
 @interface NCNotificationShortLookView : UIView
 @property(nonatomic) CGFloat cornerRadius;
+@end
+@interface SBFWallpaperView : UIView
+@property(nonatomic, readonly) UIImage *wallpaperImage;
+@property(nonatomic, readonly) UIView *contentView;
+@end
+@interface SBWallpaperController : NSObject
++ (instancetype)sharedInstance;
+@property(nonatomic, readonly) SBFWallpaperView *homescreenWallpaperView;
+@property(nonatomic, readonly) SBFWallpaperView *lockscreenWallpaperView;
+@property(nonatomic, readonly) SBFWallpaperView *sharedWallpaperView;
 @end
 @interface SBFLockScreenDateView : UIView
 @property(nonatomic, readonly) CGFloat contentAlpha;
@@ -21,6 +32,35 @@ static NSDictionary *PGSettings;
 static NSHashTable<UIView *> *PGTracked;
 static char PGAttachmentKey, PGAreaKeyStorage;
 static _Atomic bool PGInstallQueued;
+
+static UIImageView *PGWallpaperImageView(UIView *view, NSUInteger depth, NSUInteger *budget) {
+    if (!view || !*budget || depth > 4) return nil; --*budget;
+    if ([view isKindOfClass:[UIImageView class]] && ((UIImageView *)view).image.CGImage) return (UIImageView *)view;
+    for (UIView *child in view.subviews) { UIImageView *found = PGWallpaperImageView(child, depth + 1, budget); if (found) return found; }
+    return nil;
+}
+static void PGSupplyWallpaper(PGGlassSurface *surface, PGArea area) {
+    BOOL supported = area == PGAreaDock || area == PGAreaFolderIcon || area == PGAreaOpenFolder || area == PGAreaLockClock;
+    if (!supported || ![PGSettings[@"Refraction"] boolValue] || NSProcessInfo.processInfo.lowPowerModeEnabled) {
+        [surface setRefractionImage:nil mapping:CGAffineTransformIdentity]; return;
+    }
+    Class cls = NSClassFromString(@"SBWallpaperController");
+    SBWallpaperController *controller = [cls respondsToSelector:@selector(sharedInstance)] ? [cls sharedInstance] : nil;
+    SEL selector = area == PGAreaLockClock ? @selector(lockscreenWallpaperView) : @selector(homescreenWallpaperView);
+    SBFWallpaperView *wallpaper = nil;
+    if ([controller respondsToSelector:selector]) wallpaper = area == PGAreaLockClock ? controller.lockscreenWallpaperView : controller.homescreenWallpaperView;
+    if (!wallpaper && [controller respondsToSelector:@selector(sharedWallpaperView)]) wallpaper = controller.sharedWallpaperView;
+    if (![wallpaper isKindOfClass:[UIView class]]) { [surface setRefractionImage:nil mapping:CGAffineTransformIdentity]; return; }
+    UIView *content = [wallpaper respondsToSelector:@selector(contentView)] ? wallpaper.contentView : wallpaper;
+    NSUInteger budget = 32; UIImageView *imageView = PGWallpaperImageView(content, 0, &budget);
+    UIImage *image = imageView.image;
+    if (!image && [wallpaper respondsToSelector:@selector(wallpaperImage)]) image = wallpaper.wallpaperImage;
+    UIView *host = imageView ?: content;
+    CGAffineTransform mapping;
+    if ([image isKindOfClass:[UIImage class]] && PGImageMapping(surface, host, image, imageView ? imageView.contentMode : UIViewContentModeScaleAspectFill, &mapping))
+        [surface setRefractionImage:image mapping:mapping];
+    else [surface setRefractionImage:nil mapping:CGAffineTransformIdentity];
+}
 
 // Only inspect known object ivars. Unknown layouts fall back to their native appearance.
 static UIView *PGField(id owner, const char *name) {
@@ -79,6 +119,7 @@ static PGAttachment *PGApply(UIView *owner, UIView *host, PGArea area, CGRect fr
     else if (!behindContent && host.subviews.lastObject != surface) [host bringSubviewToFront:surface];
     surface.frame = frame; surface.glassRadius = radius;
     [surface configure:PGSettings area:area addBlur:blur];
+    PGSupplyWallpaper(surface, area);
     return attachment;
 }
 
@@ -179,16 +220,24 @@ static void PGReload(CFNotificationCenterRef center, void *observer, CFStringRef
 - (void)_updateLabelAlpha { %orig; PGStyleClock(self); }
 %end
 %end
+%group PGWallpaperHooks
+%hook SBWallpaperController
+- (void)_handleWallpaperChangedForVariant:(long long)variant {
+    %orig; dispatch_async(dispatch_get_main_queue(), ^{ PGRefreshAll(); });
+}
+%end
+%end
 
 static void PGInstallHooks(void) {
     // Some SpringBoard frameworks load lazily. Initialize each group only after its class exists.
-    static BOOL dock, folderIcon, openFolder, controlCenter, notification, clock;
+    static BOOL dock, folderIcon, openFolder, controlCenter, notification, clock, wallpaper;
     if (!dock && NSClassFromString(@"SBDockView")) { %init(PGDockHooks); dock = YES; }
     if (!folderIcon && NSClassFromString(@"SBFolderIconBackgroundView")) { %init(PGFolderIconHooks); folderIcon = YES; }
     if (!openFolder && NSClassFromString(@"SBFolderBackgroundView")) { %init(PGOpenFolderHooks); openFolder = YES; }
     if (!controlCenter && NSClassFromString(@"CCUIContentModuleBackgroundView")) { %init(PGControlCenterHooks); controlCenter = YES; }
     if (!notification && NSClassFromString(@"NCNotificationShortLookView")) { %init(PGNotificationHooks); notification = YES; }
     if (!clock && NSClassFromString(@"SBFLockScreenDateView")) { %init(PGClockHooks); clock = YES; }
+    if (!wallpaper && NSClassFromString(@"SBWallpaperController")) { %init(PGWallpaperHooks); wallpaper = YES; }
 }
 static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
     (void)header; (void)slide;
@@ -202,6 +251,7 @@ static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
         dispatch_async(dispatch_get_main_queue(), ^{
             PGInstallHooks();
             [[NSNotificationCenter defaultCenter] addObserverForName:UIAccessibilityReduceTransparencyStatusDidChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) { PGRefreshAll(); }];
+            [[NSNotificationCenter defaultCenter] addObserverForName:NSProcessInfoPowerStateDidChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) { PGRefreshAll(); }];
         });
         _dyld_register_func_for_add_image(PGImageAdded);
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PGReload,

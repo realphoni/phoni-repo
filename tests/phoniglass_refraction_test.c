@@ -1,0 +1,59 @@
+#include "../tweaks/PhoniGlass/PGOptics.h"
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int main(int argc, char **argv) {
+    enum { W = 192, H = 128 };
+    uint8_t src[W * H * 4], out[W * H * 4], uniform[W * H * 4];
+    for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x) {
+        uint8_t *p = src + (y * W + x) * 4;
+        p[0] = (uint8_t)(x * 255 / (W - 1)); p[1] = (x % 12 < 2 || y % 12 < 2) ? 250 : 35;
+        p[2] = (uint8_t)(y * 255 / (H - 1)); p[3] = 255;
+        uint8_t *u = uniform + (y * W + x) * 4; u[0] = 50; u[1] = 100; u[2] = 150; u[3] = 255;
+    }
+    PGTexture texture = {src,sizeof(src),W,H,W*4};
+    PGOptics p = {W,H,28,18,7,1,1.0f/W,0,0,1.0f/H,0,0};
+    assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    // The core remains untouched; anti-aliased corners are clipped.
+    assert(out[(H/2*W+W/2)*4+3] == 0); assert(out[3] == 0);
+    unsigned left = (H/2*W+1)*4, right = (H/2*W+W-2)*4;
+    assert(out[left+3] > 0 && out[right+3] > 0);
+    // A real source-pixel shift: red gradient at the left edge comes from farther inside.
+    float red = out[left] * 255.0f / out[left+3]; assert(red > src[left] + 4);
+    float redRight = out[right] * 255.0f / out[right+3]; assert(redRight < src[right] - 4);
+    for (unsigned i = 0; i < W * H; ++i) for (unsigned c = 0; c < 3; ++c) assert(out[i*4+c] <= out[i*4+3]);
+    // Symmetric lens opacity and continuous, bounded sampling near the corners.
+    for (unsigned y = 0; y < H; ++y) for (unsigned x = 0; x < W; ++x)
+        assert(abs((int)out[(y*W+x)*4+3] - out[(y*W+W-1-x)*4+3]) <= 1);
+    if (argc > 1) {
+        FILE *file = fopen(argv[1], "wb"); assert(file); fprintf(file,"P6\n%d %d\n255\n",W*2,H);
+        for (unsigned y = 0; y < H; ++y) for (unsigned half = 0; half < 2; ++half) for (unsigned x = 0; x < W; ++x) {
+            unsigned i = (y*W+x)*4; uint8_t pixel[3];
+            for (unsigned c=0;c<3;++c) pixel[c] = half ? (uint8_t)fminf(255,out[i+c] + src[i+c]*(255-out[i+3])/255.0f) : src[i+c];
+            assert(fwrite(pixel,1,3,file)==3);
+        }
+        fclose(file);
+    }
+    // Uniform colors stay uniform under distortion, apart from edge coverage.
+    texture.rgba = uniform; assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    for (unsigned i=0;i<W*H;++i) if(out[i*4+3]>100)
+        assert(fabsf(out[i*4] * 255.0f/out[i*4+3] - 50) < 2);
+    // Zero strength is an exact no-op overlay, not a stale undistorted picture.
+    p.amount=0; memset(out,1,sizeof(out)); assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    for (unsigned i=0;i<sizeof(out);++i) assert(out[i]==0);
+    p.amount=7; assert(!PGRenderRefraction(texture,out,sizeof(out)-1,W,H,p));
+    assert(!PGRenderRefraction(texture,out,sizeof(out),2049,H,p));
+    PGTexture shortSource=texture; shortSource.length=1; assert(!PGRenderRefraction(shortSource,out,sizeof(out),W,H,p));
+    PGTexture badStride=texture; badStride.stride=1; assert(!PGRenderRefraction(badStride,out,sizeof(out),W,H,p));
+    p.amount=NAN; assert(!PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    p.amount=7; p.tx=INFINITY; assert(!PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    // A crop at the wallpaper boundary clamps safely; padded source rows are respected.
+    p.tx=-1; p.ty=1; assert(PGRenderRefraction(texture,out,sizeof(out),W,H,p));
+    uint8_t padded[4*4*5]; memset(padded,255,sizeof(padded));
+    PGTexture padding={padded,sizeof(padded),4,4,20}; assert(PGRenderRefraction(padding,out,sizeof(out),W,H,p));
+    puts("PhoniGlass optics passed: actual pixel shift, corner/center masks, symmetry, premultiplied alpha, zero-strength, crop clamps, malformed inputs");
+    return 0;
+}

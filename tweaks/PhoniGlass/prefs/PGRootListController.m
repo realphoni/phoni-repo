@@ -3,9 +3,11 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import "../PGGlass.h"
+#import "../PGRefraction.h"
 
 @interface PGRootListController : PSListController
 @property(nonatomic) PGGlassSurface *preview;
+@property(nonatomic) UIImageView *previewBackground;
 @end
 @implementation PGRootListController
 - (NSArray *)specifiers {
@@ -16,11 +18,16 @@
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 190)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth; header.clipsToBounds = YES;
     header.backgroundColor = [UIColor colorWithRed:0.12 green:0.29 blue:0.31 alpha:1];
-    UIView *blue = [[UIView alloc] initWithFrame:CGRectMake(10, -50, 180, 260)]; blue.backgroundColor = [UIColor colorWithRed:0.12 green:0.34 blue:0.75 alpha:1];
-    blue.transform = CGAffineTransformMakeRotation(0.38); [header addSubview:blue];
-    UIView *mint = [[UIView alloc] initWithFrame:CGRectMake(header.bounds.size.width - 130, 55, 180, 200)];
-    mint.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin; mint.layer.cornerRadius = 85;
-    mint.backgroundColor = [UIColor colorWithRed:0.24 green:0.72 blue:0.51 alpha:1]; [header addSubview:mint];
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(400, 200), YES, 1);
+    [[UIColor colorWithRed:0.10 green:0.28 blue:0.60 alpha:1] setFill]; UIRectFill(CGRectMake(0, 0, 400, 200));
+    [[UIColor colorWithRed:0.20 green:0.70 blue:0.50 alpha:1] setFill]; UIRectFill(CGRectMake(200, 0, 200, 200));
+    [[UIColor colorWithWhite:1 alpha:0.6] setFill];
+    for (NSInteger x = 0; x < 400; x += 20) UIRectFill(CGRectMake(x, 0, 1, 200));
+    for (NSInteger y = 0; y < 200; y += 20) UIRectFill(CGRectMake(0, y, 400, 1));
+    UIImage *background = UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext();
+    self.previewBackground = [[UIImageView alloc] initWithImage:background]; self.previewBackground.frame = header.bounds;
+    self.previewBackground.contentMode = UIViewContentModeScaleToFill;
+    self.previewBackground.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; [header addSubview:self.previewBackground];
     self.preview = [[PGGlassSurface alloc] initWithFrame:CGRectMake(30, 30, header.bounds.size.width - 60, 110)];
     self.preview.autoresizingMask = UIViewAutoresizingFlexibleWidth; self.preview.glassRadius = 28;
     [header addSubview:self.preview];
@@ -37,8 +44,12 @@
     UITableView *table = [self respondsToSelector:@selector(table)] ? [self table] : nil; table.tableHeaderView = header; [self updatePreview];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self updatePreview]; }
+- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [self updatePreview]; }
 - (void)updatePreview {
     [self.preview configure:PGReadSettings() area:PGAreaLockClock addBlur:!UIAccessibilityIsReduceTransparencyEnabled()];
+    CGAffineTransform mapping;
+    if (PGImageMapping(self.preview, self.previewBackground, self.previewBackground.image, UIViewContentModeScaleToFill, &mapping))
+        [self.preview setRefractionImage:self.previewBackground.image mapping:mapping];
 }
 - (id)readPreferenceValue:(PSSpecifier *)specifier {
     return PGReadSettings()[[specifier propertyForKey:@"key"]] ?: [specifier propertyForKey:@"default"];

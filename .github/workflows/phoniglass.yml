@@ -6,6 +6,7 @@ on:
       - 'tweaks/PhoniGlass/**'
       - 'scripts/prepare-theos.sh'
       - 'scripts/check_phoniglass.py'
+      - 'tests/phoniglass_refraction_test.c'
       - '.github/workflows/phoniglass.yml'
   workflow_dispatch:
 permissions:
@@ -27,6 +28,10 @@ jobs:
           key: phonilock-theos-${{ runner.os }}-${{ hashFiles('scripts/prepare-theos.sh') }}
       - name: Prepare pinned Theos and SDK
         run: bash scripts/prepare-theos.sh
+      - name: Test refraction renderer and input bounds
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined tests/phoniglass_refraction_test.c tweaks/PhoniGlass/PGOptics.c -lm -o /tmp/phoniglass-optics-test
+          /tmp/phoniglass-optics-test
       - name: Compile arm64 tweak and Settings preview
         run: make -C tweaks/PhoniGlass package FINALPACKAGE=1
       - name: Check installable package
