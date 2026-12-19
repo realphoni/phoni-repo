@@ -1,6 +1,5 @@
 #import "PGGlass.h"
 #import "PGRefraction.h"
-#import "PGLiveRefraction.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
@@ -14,8 +13,7 @@ NSDictionary *PGDefaults(void) {
              @"Strength": @0.65, @"EdgeBrightness": @0.75, @"DockInset": @10,
              @"Material": @"auto", @"Blur": @YES, @"Refraction": @YES,
              @"RefractionAmount": @3.5, @"RefractionBand": @12,
-             @"BackdropRefraction": @YES, @"DockFullReflection": @YES, @"DockReflectionOpacity": @0.68,
-             @"LiveRefraction": @YES, @"ClockMatchesDock": @YES};
+             @"BackdropRefraction": @YES, @"DockFullReflection": @YES, @"DockReflectionOpacity": @0.68};
 }
 
 NSDictionary *PGReadSettings(void) {
@@ -67,7 +65,6 @@ NSString *PGAreaKey(PGArea area) {
 @property(nonatomic) CGAffineTransform refractionMapping;
 @property(nonatomic) NSDictionary *renderSettings;
 @property(nonatomic) PGArea area;
-@property(nonatomic) PGLiveRefractionView *liveView;
 @end
 
 @implementation PGGlassSurface
@@ -100,17 +97,12 @@ NSString *PGAreaKey(PGArea area) {
     self.area = area;
     BOOL canRefract = area != PGAreaControlCenter && area != PGAreaNotification ? YES : [settings[@"BackdropRefraction"] boolValue];
     BOOL refract = canRefract && [settings[@"Refraction"] boolValue] && !UIAccessibilityIsReduceTransparencyEnabled() && !NSProcessInfo.processInfo.lowPowerModeEnabled;
-    BOOL live = refract && [settings[@"LiveRefraction"] boolValue] && PGLiveRefractionAvailable();
-    if(live&&!self.liveView){self.liveView=[[PGLiveRefractionView alloc]initWithFrame:self.bounds];if(self.liveView)[self addSubview:self.liveView];}
-    if(self.liveView)self.refractionImage=nil;
-    if(!live&&self.liveView){[self.liveView removeFromSuperview];self.liveView=nil;}
-    if (refract && !self.liveView && !self.refractionView) { self.refractionView = [[PGRefractionView alloc] initWithFrame:self.bounds]; [self addSubview:self.refractionView]; }
-    if ((!refract || self.liveView) && self.refractionView) { [self.refractionView clearRefraction]; [self.refractionView removeFromSuperview]; self.refractionView = nil; self.refractionImage = nil; }
+    if (refract && !self.refractionView) { self.refractionView = [[PGRefractionView alloc] initWithFrame:self.bounds]; [self addSubview:self.refractionView]; }
+    if (!refract && self.refractionView) { [self.refractionView clearRefraction]; [self.refractionView removeFromSuperview]; self.refractionView = nil; self.refractionImage = nil; }
     [self setNeedsLayout];
     BOOL blur = addBlur && [settings[@"Blur"] boolValue];
     NSString *material = settings[@"Material"];
-    BOOL matchClock=area==PGAreaLockClock&&[settings[@"ClockMatchesDock"]boolValue];
-    UIBlurEffectStyle style = (area == PGAreaLockClock&&!matchClock) ? UIBlurEffectStyleDark : UIBlurEffectStyleExtraLight;
+    UIBlurEffectStyle style = (area == PGAreaLockClock) ? UIBlurEffectStyleDark : UIBlurEffectStyleExtraLight;
     if ([material isEqualToString:@"dark"]) style = UIBlurEffectStyleDark;
     else if ([material isEqualToString:@"frosted"]) style = UIBlurEffectStyleLight;
     else if ([material isEqualToString:@"clear"]) style = UIBlurEffectStyleExtraLight;
@@ -122,7 +114,7 @@ NSString *PGAreaKey(PGArea area) {
     // Drop unused backdrops, rather than keep a hidden live blur around.
     if (!blur && self.blurView) { [self.blurView removeFromSuperview]; self.blurView = nil; self.blurStyle = -1; }
     CGFloat strength = PGNumber(settings, @"Strength", 0, 1), edge = PGNumber(settings, @"EdgeBrightness", 0, 1);
-    BOOL fullDock = (area == PGAreaDock || matchClock) && [settings[@"DockFullReflection"] boolValue];
+    BOOL fullDock = area == PGAreaDock && [settings[@"DockFullReflection"] boolValue];
     NSString *signature = [NSString stringWithFormat:@"%.4f:%.4f:%ld:%d:%d:%d", strength, edge, (long)style, addBlur, blur, fullDock];
     if ([signature isEqualToString:self.signature]) return;
     self.signature = signature;
@@ -152,12 +144,10 @@ NSString *PGAreaKey(PGArea area) {
     [CATransaction commit]; [self setNeedsLayout];
 }
 - (void)setRefractionImage:(UIImage *)image mapping:(CGAffineTransform)mapping {
-    if(self.liveView){self.refractionImage=nil;return;}
     self.refractionImage = image; self.refractionMapping = mapping;
     if (!image) [self.refractionView clearRefraction];
     [self setNeedsLayout];
 }
-- (BOOL)usesLiveRefraction { return self.liveView!=nil; }
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (self.window) [self.superview setNeedsLayout];
@@ -176,13 +166,9 @@ NSString *PGAreaKey(PGArea area) {
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     self.layer.cornerRadius = radius; self.blurView.frame = self.bounds;
     self.refractionView.frame = self.bounds;
-    BOOL full=(self.area==PGAreaDock||(self.area==PGAreaLockClock&&[self.renderSettings[@"ClockMatchesDock"]boolValue]))&&[self.renderSettings[@"DockFullReflection"]boolValue];
-    CGFloat body=full?PGNumber(self.renderSettings,@"DockReflectionOpacity",0.15,0.9):0;
-    self.liveView.frame=self.bounds;
-    [self.liveView configureRadius:radius amount:PGNumber(self.renderSettings,@"RefractionAmount",0,8) band:PGNumber(self.renderSettings,@"RefractionBand",4,24) bodyOpacity:body];
     if (self.refractionImage) [self.refractionView useImage:self.refractionImage mapping:self.refractionMapping radius:radius
         amount:PGNumber(self.renderSettings, @"RefractionAmount", 0, 8) band:PGNumber(self.renderSettings, @"RefractionBand", 4, 24)
-        bodyOpacity:body];
+        bodyOpacity:self.area == PGAreaDock && [self.renderSettings[@"DockFullReflection"] boolValue] ? PGNumber(self.renderSettings,@"DockReflectionOpacity",0.15,0.9) : 0];
     self.sheen.frame = self.bounds; self.rim.frame = self.bounds; self.rimMask.frame = self.bounds;
     self.rimMask.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 0.65, 0.65) cornerRadius:MAX(0, radius - 0.65)].CGPath;
     self.innerEdge.frame = self.bounds;
@@ -190,6 +176,5 @@ NSString *PGAreaKey(PGArea area) {
     [CATransaction commit];
     // Keep refracted pixels below the specular lighting layers, above the base material.
     if (self.refractionView) [self.layer insertSublayer:self.refractionView.layer below:self.sheen];
-    if(self.liveView)[self.layer insertSublayer:self.liveView.layer below:self.sheen];
 }
 @end

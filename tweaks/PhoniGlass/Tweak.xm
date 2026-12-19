@@ -7,7 +7,6 @@
 #import "PGGlass.h"
 #import "PGRefraction.h"
 #import "PGSceneCapture.h"
-#import "PGGeometry.h"
 
 @interface SBDockView : UIView @end
 @interface SBFolderIconBackgroundView : UIView @end
@@ -33,13 +32,11 @@
 @interface NCNotificationViewController : UIViewController @end
 @interface SBDashBoardViewController : UIViewController @end
 @interface SBLockScreenManager : NSObject @end
-@interface PLClockView : UIView @end
 
 static NSDictionary *PGSettings;
 static NSHashTable<UIView *> *PGTracked;
 static char PGAttachmentKey, PGAreaKeyStorage;
 static _Atomic bool PGInstallQueued;
-static char PGClockPendingKey;
 
 static UIImageView *PGWallpaperImageView(UIView *view, NSUInteger depth, NSUInteger *budget) {
     if (!view || !*budget || depth > 4) return nil; --*budget;
@@ -48,7 +45,6 @@ static UIImageView *PGWallpaperImageView(UIView *view, NSUInteger depth, NSUInte
     return nil;
 }
 static void PGSupplyWallpaper(PGGlassSurface *surface, PGArea area) {
-    if(surface.usesLiveRefraction)return;
     BOOL scene = area == PGAreaControlCenter || area == PGAreaNotification;
     BOOL supported = !scene || [PGSettings[@"BackdropRefraction"] boolValue];
     if (!supported || ![PGSettings[@"Refraction"] boolValue] || NSProcessInfo.processInfo.lowPowerModeEnabled) {
@@ -168,50 +164,15 @@ static void PGStyleNotification(NCNotificationShortLookView *view) {
     if (!(radius > 0) || !isfinite(radius)) radius = 13;
     PGApply(view, background, PGAreaNotification, background.bounds, radius, NO, NO);
 }
-static BOOL PGPhoniLockFrame(SBFLockScreenDateView *view,CGRect *frame,CGFloat *alpha) {
-    Class cls=NSClassFromString(@"PLClockView");if(!cls)return NO;
-    for(UIView *overlay in view.subviews){
-        if(![overlay isKindOfClass:cls]||overlay.hidden)continue;
-        PGClockRect rectangles[8];size_t count=0;CGFloat visibility=0;
-        for(UIView *child in overlay.subviews){
-            if(![child isKindOfClass:UILabel.class]||child.hidden||count>=8)continue;
-            UILabel *label=(UILabel *)child;if(!label.text.length||!PGValidBounds(label.bounds))continue;
-            UIFont *font=label.font?:[UIFont systemFontOfSize:17];
-            CGSize measured=[label.text sizeWithAttributes:@{NSFontAttributeName:font}];
-            CGFloat width=MIN(label.bounds.size.width,ceil(measured.width)),height=MIN(label.bounds.size.height,font.lineHeight);
-            CGFloat x=CGRectGetMinX(label.bounds);
-            if(label.textAlignment==NSTextAlignmentCenter)x+=(label.bounds.size.width-width)/2;
-            else if(label.textAlignment==NSTextAlignmentRight)x+=label.bounds.size.width-width;
-            CGRect r=[view convertRect:CGRectMake(x,CGRectGetMinY(label.bounds)+(label.bounds.size.height-height)/2,width,height) fromView:label];
-            rectangles[count++]=(PGClockRect){r.origin.x-view.bounds.origin.x,r.origin.y-view.bounds.origin.y,r.size.width,r.size.height};
-            if(isfinite(label.alpha))visibility=MAX(visibility,label.alpha);
-        }
-        PGClockRect result;*frame=CGRectZero;
-        if(PGClockPanel(rectangles,count,view.bounds.size.width,view.bounds.size.height,&result))
-            *frame=CGRectMake(result.x+view.bounds.origin.x,result.y+view.bounds.origin.y,result.width,result.height);
-        *alpha=MAX(0,MIN(1,visibility));return YES;
-    }return NO;
-}
 static void PGStyleClock(SBFLockScreenDateView *view) {
     CGRect frame = CGRectInset(view.bounds, 16, 0);
-    CGFloat phoniAlpha=1;BOOL phoniLock=PGPhoniLockFrame(view,&frame,&phoniAlpha);
-    if (!phoniLock&&frame.size.height < 60) frame = CGRectZero;
+    if (frame.size.height < 60) frame = CGRectZero;
     PGAttachment *attachment = PGApply(view, view, PGAreaLockClock, frame, 28, YES, YES);
     // Follow the system's clock fades; never replace time/date labels or authentication views.
     if (attachment) {
-        CGFloat alpha = phoniLock?phoniAlpha:([view respondsToSelector:@selector(contentAlpha)] ? view.contentAlpha : 1);
+        CGFloat alpha = [view respondsToSelector:@selector(contentAlpha)] ? view.contentAlpha : 1;
         attachment.surface.alpha = isfinite(alpha) ? MAX(0, MIN(1, alpha)) : 1;
     }
-}
-static void PGScheduleClockUpdate(UIView *overlay) {
-    UIView *view=overlay.superview;Class cls=NSClassFromString(@"SBFLockScreenDateView");
-    if(!cls||![view isKindOfClass:cls]||[objc_getAssociatedObject(view,&PGClockPendingKey)boolValue])return;
-    objc_setAssociatedObject(view,&PGClockPendingKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weak=view;
-    dispatch_async(dispatch_get_main_queue(),^{UIView *clock=weak;if(!clock)return;
-        objc_setAssociatedObject(clock,&PGClockPendingKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        PGStyleClock((SBFLockScreenDateView *)clock);
-    });
 }
 static void PGClearCapturedSurfaces(void) {
     for (UIView *view in PGTracked.allObjects) {
@@ -291,16 +252,6 @@ static void PGReload(CFNotificationCenterRef center, void *observer, CFStringRef
 }
 %end
 %end
-%group PGPhoniLockHooks
-%hook PLClockView
-- (void)renderPreferences:(NSDictionary *)settings date:(NSDate *)date systemSubtitleVisible:(BOOL)visible {
-    %orig;PGScheduleClockUpdate(self);
-}
-- (void)setHidden:(BOOL)hidden {
-    BOOL changed=self.hidden!=hidden;%orig;if(changed)PGScheduleClockUpdate(self);
-}
-%end
-%end
 
 %group PGPresentationHooks
 %hook CCUIModularControlCenterOverlayViewController
@@ -361,7 +312,6 @@ static void PGInstallHooks(void) {
     // Some SpringBoard frameworks load lazily. Initialize each group only after its class exists.
     static BOOL dock, folderIcon, openFolder, controlCenter, notification, clock, wallpaper;
     static BOOL presentation, notificationPresentation, dashboardPresentation, lockObservation;
-    static BOOL phoniLock;
     if (!dock && NSClassFromString(@"SBDockView")) { %init(PGDockHooks); dock = YES; }
     if (!folderIcon && NSClassFromString(@"SBFolderIconBackgroundView")) { %init(PGFolderIconHooks); folderIcon = YES; }
     if (!openFolder && NSClassFromString(@"SBFolderBackgroundView")) { %init(PGOpenFolderHooks); openFolder = YES; }
@@ -373,7 +323,6 @@ static void PGInstallHooks(void) {
     if (!notificationPresentation && NSClassFromString(@"NCNotificationViewController")) { %init(PGNotificationPresentationHooks); notificationPresentation = YES; }
     if (!dashboardPresentation && NSClassFromString(@"SBDashBoardViewController")) { %init(PGDashboardPresentationHooks); dashboardPresentation = YES; }
     if (!lockObservation && NSClassFromString(@"SBLockScreenManager")) { %init(PGLockObservationHooks); lockObservation = YES; }
-    if(!phoniLock&&NSClassFromString(@"PLClockView")){%init(PGPhoniLockHooks);phoniLock=YES;}
 }
 static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
     (void)header; (void)slide;
@@ -393,7 +342,5 @@ static void PGImageAdded(const struct mach_header *header, intptr_t slide) {
         _dyld_register_func_for_add_image(PGImageAdded);
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PGReload,
             (__bridge CFStringRef)PGPreferencesChanged, NULL, CFNotificationSuspensionBehaviorCoalesce);
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,PGReload,
-            CFSTR("com.phoni.phonilock/changed"),NULL,CFNotificationSuspensionBehaviorCoalesce);
     }
 }

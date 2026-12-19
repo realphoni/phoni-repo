@@ -149,24 +149,6 @@
 			<string>setPreferenceValue:specifier:</string>
 		</dict>
 		<dict>
-			<key>defaults</key>
-			<string>com.phoni.phoniglass</string>
-			<key>PostNotification</key>
-			<string>com.phoni.phoniglass/changed</string>
-			<key>get</key>
-			<string>readPreferenceValue:</string>
-			<key>set</key>
-			<string>setPreferenceValue:specifier:</string>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Match clock to dock</string>
-			<key>key</key>
-			<string>ClockMatchesDock</string>
-			<key>default</key>
-			<true/>
-		</dict>
-		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
@@ -312,7 +294,7 @@
 			<key>label</key>
 			<string>Refraction</string>
 			<key>footerText</key>
-			<string>Live mode uses compositor-backed magnification that follows the background. Disable it for the older pixel-warp mode. Low Power Mode pauses refraction.</string>
+			<string>Bends the background near glass edges. Control Center and notifications can use a sampled backdrop. Low Power Mode pauses refraction.</string>
 		</dict>
 		<dict>
 			<key>defaults</key>
@@ -329,24 +311,6 @@
 			<string>Refraction</string>
 			<key>key</key>
 			<string>Refraction</string>
-			<key>default</key>
-			<true/>
-		</dict>
-		<dict>
-			<key>defaults</key>
-			<string>com.phoni.phoniglass</string>
-			<key>PostNotification</key>
-			<string>com.phoni.phoniglass/changed</string>
-			<key>get</key>
-			<string>readPreferenceValue:</string>
-			<key>set</key>
-			<string>setPreferenceValue:specifier:</string>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Live refraction</string>
-			<key>key</key>
-			<string>LiveRefraction</string>
 			<key>default</key>
 			<true/>
 		</dict>
@@ -404,7 +368,7 @@
 			<key>label</key>
 			<string>Control Center and notifications</string>
 			<key>footerText</key>
-			<string>Live mode updates through the compositor. With Live refraction off, a temporary background sample is taken before presentation.</string>
+			<string>Samples the background once before presentation. Samples stay in memory and clear on dismissal or locking. Locked views use the lock-screen wallpaper. This is not a continuous video effect.</string>
 		</dict>
 		<dict>
 			<key>defaults</key>
@@ -430,7 +394,7 @@
 			<key>label</key>
 			<string>Dock reflections</string>
 			<key>footerText</key>
-			<string>Reflect across the entire dock. Match clock to dock applies the same material, reflection opacity, and rim to the clock panel.</string>
+			<string>Reflect across the entire dock, including the middle and all edges. Requires Refraction.</string>
 		</dict>
 		<dict>
 			<key>defaults</key>
@@ -478,9 +442,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>Beta 4</string>
+			<string>Beta 5 — restored settings</string>
 			<key>footerText</key>
-			<string>Live rendering and combined PhoniLock behavior still need testing on your phone. Changes apply live; respring after installing an update.</string>
+			<string>Restores the pre-beta-4 renderer and settings. Dock reflections affect only the dock. Respring after updating. Reduce Transparency turns off the effects.</string>
 		</dict>
 		<dict>
 			<key>cell</key>

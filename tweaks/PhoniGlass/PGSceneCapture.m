@@ -1,7 +1,6 @@
 #import "PGSceneCapture.h"
 #import "PGSnapshotPolicy.h"
 #import "PGRefraction.h"
-#import "PGLiveRefraction.h"
 #import <dlfcn.h>
 
 @interface SBLockScreenManager : NSObject
@@ -34,7 +33,6 @@ static BOOL PGCanSample(PGArea area) {
     return (area == PGAreaControlCenter || area == PGAreaNotification) &&
         [PGSceneSettings[@"Enabled"] boolValue] && [PGSceneSettings[@"Refraction"] boolValue] &&
         [PGSceneSettings[@"BackdropRefraction"] boolValue] && [PGSceneSettings[PGAreaKey(area)] boolValue] &&
-        !([PGSceneSettings[@"LiveRefraction"] boolValue]&&PGLiveRefractionAvailable()) &&
         !UIAccessibilityIsReduceTransparencyEnabled() && !NSProcessInfo.processInfo.lowPowerModeEnabled && !PGSceneIsLocked();
 }
 static BOOL PGFrameHasPixels(UIImage *image) {

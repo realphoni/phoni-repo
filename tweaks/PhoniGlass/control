@@ -1,23 +1,17 @@
 Package: com.phoni.phoniglass
 Name: PhoniGlass
-Version: 0.1.0~beta4
+Version: 0.1.0~beta5
 Architecture: iphoneos-arm
 Description: A Liquid Glass-inspired look for iOS 12.
- Adds glass highlights to folders, Control Center, and notification cards,
- a floating glass dock, and a glass panel behind the lock-screen clock.
- Settings > PhoniGlass has a preview and individual switches for each area.
- Disabled by default: enable it in Settings after installing.
- Beta 4 adds a live compositor lens that updates with the background,
- without repeatedly taking screenshots. A two-zone magnification effect
- approximates refraction; Apple's full iOS 26 renderer is not included.
- Includes a PhoniLock adapter for visible text, alignment, offsets, and fades.
- The clock panel can share the dock's material, full-face reflection, and rim.
- Live refraction and Match clock to dock are enabled by default.
- Turning Live refraction off uses the earlier sampled/pixel-warp fallback.
- Low Power Mode pauses refraction. Physical-device testing is still needed.
- Uses iOS 12 blur and layered highlights, not Apple's iOS 26 renderer.
- First beta: compiled and package-checked; appearance, performance, and
- compatibility with other tweaks still need testing on a physical iPhone.
+ Beta 5 rolls back the broken beta 4 rendering changes to beta 3 behavior.
+ Restores the previous 18 Settings controls and their existing saved values.
+ The dock has its own full-face reflection, opacity, and inset controls.
+ The clock returns to its separate panel and no longer follows dock settings.
+ Removes live compositor lenses and the beta 4 PhoniLock hooks.
+ Control Center and notification backdrops refresh when reopened.
+ Enable in Settings > PhoniGlass, then respring after updating.
+ Low Power Mode pauses refraction. Reduce Transparency restores native views.
+ Built and package-checked; the rollback still needs confirmation on a phone.
 Maintainer: Phoni
 Author: Phoni
 Section: Tweaks

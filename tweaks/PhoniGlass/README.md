@@ -2,53 +2,77 @@
 
 a little Liquid Glass-inspired look for my iPhone 6 :)
 
-Glass for the dock, folder tiles, opened folders, Control Center, notifications, and the lock-screen clock on iOS 12. It uses native blur, highlights, and a lens effect. Apple's iOS 26 renderer and fluid merging aren't included.
+This recreates some of the look using iOS 12's blur, layered highlights, and background refraction. It isn't Apple's iOS 26 renderer, and doesn't reproduce its fluid merging or the whole iOS 26 layout.
 
-## beta 4
+## beta 5: rollback
 
-**Live refraction** follows the background while Control Center and notifications are open. It uses iOS 12's compositor with separate center and edge magnification, rather than repeatedly taking screen images. Changing content underneath can update without dismissing the panel. This is a two-zone lens approximation; it doesn't reproduce the curved per-pixel distortion of the older sampled mode exactly.
+Beta 4 broke the appearance on the phone. This update restores the beta 3 renderer and the previous 18 Settings controls. Live compositor lenses, clock-to-dock matching, and the beta 4 PhoniLock hooks have been removed completely. Existing values for the original settings are kept; saved beta 4-only switches are ignored.
 
-**Match clock to dock** gives the clock panel the dock's material, full-face reflection, reflection opacity, and continuous rim. Both switches default to on. The dock reflection controls also affect the matching clock panel, including the center of the glass.
+The dock is separate again: full reflection, reflection opacity, and dock inset affect only the dock. The clock uses its original panel and automatic dark material. Control Center and notifications return to a still sample that refreshes when reopened.
 
-There's also a PhoniLock adapter. The panel fits around its visible time, date, and custom text, including alignment and vertical offsets. It follows the labels' fades and disappears when all their text is hidden. PhoniLock still handles its own text, fonts, and colors. This is built against the current PhoniLock beta; the combination still needs checking on a phone.
+Refresh Sileo, install beta 5, and respring. No settings reset is required. The native build and package checks can confirm the rollback, but the result still needs checking on the phone.
+
+## the restored renderer
+
+The dock now reflects across the entire face, including the center, with mild magnification and a bright rim around every edge. Turn on **Full dock reflection** and adjust **Dock reflection opacity** in Settings. The preview has Dock and Clock panel modes.
+
+Control Center and standard notification cards can now refract a sampled backdrop. While unlocked, PhoniGlass takes one in-memory screen sample just before the presentation starts. Visible modules/cards share that background sample so they don't recursively sample one another. It refreshes when you dismiss and reopen the presentation; videos and other changing app content don't update every frame.
+
+This path uses iOS 12's private screen-image function. If it is unavailable, returns a blank image, or can't supply a correctly oriented image, those areas keep their native material and highlights. Actual capture timing and appearance still need testing on the phone.
+
+Locked Control Center and notification cards use the lock-screen wallpaper. App samples are invalidated on locking, last dismissal, disabling the relevant effect, or a memory warning. Pending refraction operations are cancelled and image caches are cleared; old asynchronous results can't restore an invalidated image. Samples aren't saved to Photos/files or uploaded. The Settings preview generates its own grid and never captures the screen.
+
+The dock, folder tiles, opened folders, and clock panel use their wallpaper image and native view geometry. Their edges use rounded-corner normals and bilinear pixel sampling. Most panels keep the center transparent over native blur; the dock can sample the whole face. Refraction strength and edge width are adjustable. Parallax, animated wallpapers, unusual cropping, and wallpaper tweaks still need testing.
+
+Rendering runs on one background operation queue with bounded image caches. Low Power Mode pauses refraction, and Reduce Transparency restores the native appearance. This remains an approximation of Liquid Glass, without Apple's fluid merging or continuously updated compositor lensing.
+
+## what it changes
+
+- **Dock:** a floating glass panel with full-face background reflection, a continuous rim, and adjustable inset/opacity.
+- **Folders:** bright glass edges on the folder tiles and opened folder backgrounds.
+- **Control Center:** sampled-backdrop refraction on native module backgrounds. Buttons, selected colors, sliders, and layout stay native.
+- **Notifications:** sampled-backdrop refraction on standard short-look cards and banners, with wallpaper refraction while locked.
+- **Lock screen:** a glass panel behind the existing clock and date.
+
+There are individual switches for all of these. Folder icons and open folders have separate switches.
 
 ## trying it
 
-Update in Sileo and respring. Open **Settings > PhoniGlass**, enable the tweak, and leave **Live refraction** and **Match clock to dock** on. A fresh install starts with the main tweak disabled.
+Install **PhoniGlass** from my Sileo repo, then open **Settings > PhoniGlass**. It starts disabled. Look at the preview, enable it, and try the areas one at a time.
 
-The preview has Dock and Clock modes. Changes apply live; lock and wake the phone if a clock layout hasn't refreshed. Each area has its own switch. Disabling PhoniGlass removes its panels and restores the native dock backgrounds it hid.
+Changes apply live. Open and close a folder or Control Center, or lock and wake the phone if something hasn't refreshed. Turning the tweak off removes its panels and restores the native dock backgrounds it hid. Uninstalling and respringing also removes it.
 
-The material selector and extra blur switch affect the dock and clock panels. Automatic material now gives both the same light material when clock matching is on. Turn matching off to restore the older dark automatic clock panel. Other areas retain their native materials, selected colors, buttons, and sliders.
+The material selector and extra blur switch affect the new dock and clock panels. Other areas keep their native backgrounds so labels and selected controls stay readable. Automatic material uses a light dock and a dark clock panel; Clear, Frosted, and Dark let you choose explicitly. Glass strength controls the sheen, not the native blur radius.
 
-Low Power Mode pauses refraction. Reduce Transparency restores the native appearance. There are no motion sensors, display links, or repeating screen-capture timers. The live lens uses private `CABackdropLayer` zoom and blur, so its appearance and cost on the iPhone 6 need physical testing. Try switching off extra blur or individual areas if it feels slow.
+Reduce Transparency disables the SpringBoard effects and restores native backgrounds. The preview remains a simple decoration in that mode. There are no motion sensors, display links, or continuously running animation timers. Optional backdrop refraction uses a single in-memory sample per presentation. Existing blur is reused for folders, notifications, and Control Center; only the dock and clock add new blur views when extra blur is enabled. Performance on the iPhone 6 still needs measuring. The Settings preview uses a generated grid so you can see the edge distortion.
 
-## sampled mode
+## PhoniLock and other tweaks
 
-Turn **Live refraction** off to use the previous pixel-warp renderer. This is also the fallback when the native live-layer API isn't available. Dock, folders, and clock sample the wallpaper; their rounded edges use corner normals and bilinear pixel sampling. Full dock reflection also warps the center.
+PhoniGlass doesn't replace clock/date labels, fonts, or custom text. PhoniLock can still control those while PhoniGlass supplies the panel behind them. That combination hasn't been tested on a phone yet. Turn off PhoniGlass's lock-screen clock switch if another tweak already supplies a background or changes the clock's bounds.
 
-Control Center and standard notification cards share one in-memory screen sample taken just before presentation while unlocked. That sample stays still until the presentation is reopened. Locked presentations use the lock-screen wallpaper. Sampling may fall back to native material if the private screen-image function is unavailable, the image is blank, or its orientation is wrong.
+Xen HTML widgets and other tweaks can still overlap the native clock area. This doesn't fix the existing Xen HTML / PhoniLock overlap. Dock, folder, notification, and Control Center replacements may conflict with these effects; disable the matching PhoniGlass switch if they do.
 
-App samples are cleared on locking, last dismissal, disabling the relevant effect, or memory warnings. Pending jobs are cancelled and stale results rejected. Samples aren't saved to Photos/files or uploaded. The Settings preview generates its own grid and never captures the screen. The sampled renderer uses one background operation queue and bounded image caches.
-
-## other tweaks
-
-PhoniGlass leaves time/date labels, touch handling, passcode views, notification privacy, and unlocking to the existing system and tweaks. Xen HTML can still overlap PhoniLock; this update doesn't change that existing conflict. Other dock, notification, folder, and Control Center replacements may conflict with their corresponding effects.
-
-This is a rootful `iphoneos-arm` package with arm64 binaries, for iOS 12, including the iPhone 6 on 12.5.8.
+No app navigation bars, keyboard, passcode screen, notification privacy, or unlock behavior are changed. This beta is for rootful iOS 12 packages on arm64, including the iPhone 6 on 12.5.8.
 
 ## testing
 
-The arm64 tweak and Settings bundle compile against the pinned iOS 12.4 SDK. Package checks verify signing, deployment target, dependencies, SpringBoard scope, preferences, and the compatibility adapter. C tests exercise pixel optics, full-face coverage, live-lens bounds, and PhoniLock panel geometry, including alignment, hidden labels, and malformed inputs, under address/undefined-behavior sanitizers. Snapshot-policy tests reject captures after lock/unlock, dismissal, and generation rollover.
+Compiled and package-checked, still needs testing on a physical iPhone. The optics tests check actual source-pixel movement, corner/center masks, symmetry, premultiplied alpha, zero-strength behavior, image-boundary clamps, full-face dock coverage, and malformed inputs under address/undefined-behavior sanitizers. Snapshot-policy tests reject stale capture tickets after locking, unlocking, dismissal, and generation rollover.
 
-Live rendering and the combined PhoniLock layout still need a physical iPhone test. Check moving content behind Control Center and notifications, light/dark wallpapers, PhoniLock's font sizes/alignment/custom text/hide switches, lock/wake fades, expanded modules, notification taps/swipes, Low Power Mode, and enabling/disabling each effect. Wallpaper tweaks and animated wallpaper may behave differently.
+Check light and dark wallpapers, folder opening/closing, Control Center's expanded modules, notification taps/swipes, locking/waking, PhoniLock, changing wallpaper, Low Power Mode, sampled backdrops over different apps, banner dismissal, locking while Control Center is open, and disabling each area. If the Home Screen feels slow, try turning off refraction, extra blur, or individual areas.
+
+It hooks specific iOS 12 views and resolves private background fields defensively. Missing classes/views keep the native appearance. Lazy-loaded frameworks are handled when they appear. Effects are visual-only and don't handle touches.
 
 ## building
 
-Use the repo's pinned Theos / iOS 12.4 SDK setup:
+Use the repo's existing pinned Theos / iOS 12.4 SDK setup:
 
 ```sh
 make -C tweaks/PhoniGlass package FINALPACKAGE=1
-python scripts/check_phoniglass.py tweaks/PhoniGlass/packages/com.phoni.phoniglass_0.1.0~beta4_iphoneos-arm.deb
+python scripts/check_phoniglass.py tweaks/PhoniGlass/packages/com.phoni.phoniglass_0.1.0~beta5_iphoneos-arm.deb
 ```
 
-Source references: Apple's [Liquid Glass overview](https://developer.apple.com/documentation/TechnologyOverviews/liquid-glass), the iOS 12.4 [QuartzCore](https://github.com/xybp888/iOS-Header/tree/master/12.4/Frameworks/QuartzCore.framework), [SpringBoard](https://github.com/xybp888/iOS-Header/tree/master/12.4/SpringBoard), [ControlCenterUI](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/ControlCenterUI.framework), [UserNotificationsUIKit](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/UserNotificationsUIKit.framework), and [SpringBoardFoundation](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/SpringBoardFoundation.framework) runtime declarations.
+Source references: Apple's [Liquid Glass overview](https://developer.apple.com/documentation/TechnologyOverviews/liquid-glass), and the iOS 12.4 [SpringBoard](https://github.com/xybp888/iOS-Header/tree/master/12.4/SpringBoard), [ControlCenterUI](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/ControlCenterUI.framework), [UserNotificationsUIKit](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/UserNotificationsUIKit.framework), and [SpringBoardFoundation](https://github.com/xybp888/iOS-Header/tree/master/12.4/PrivateFrameworks/SpringBoardFoundation.framework) view declarations.
+
+Wallpaper lookup uses the declared iOS 12 `SBWallpaperController` and `SBFWallpaperView` image/view accessors. `PGOptics.c` is the renderer and can be tested independently of UIKit.
+
+Backdrop sampling is observed at the native Control Center / notification presentation lifecycle. Lock-state observation only clears sample data; native authentication behavior is unchanged.

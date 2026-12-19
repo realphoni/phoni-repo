@@ -12,7 +12,7 @@ Tweaks and other stuff for my iPhone 6 on iOS 12.5.8.
 
 [PhoniLink](tweaks/PhoniLink/) — little phone calls over Wi-Fi. Install it from Sileo on the iPhone 6 and sideload the [companion app](https://realphoni.github.io/phoni-repo/phonilink.html) on the other phone. Both apps need to stay open. First beta, still needs testing on phones.
 
-[PhoniGlass](tweaks/PhoniGlass/) — a Liquid Glass-inspired look for the dock, folders, Control Center, notifications, and a panel behind the lock-screen clock. Beta 4 adds a live lens effect, a PhoniLock adapter, and the dock's glass style behind the clock. Enable it in Settings > PhoniGlass. Still needs testing on the phone.
+[PhoniGlass](tweaks/PhoniGlass/) — a Liquid Glass-inspired look for the dock, folders, Control Center, notifications, and a panel behind the lock-screen clock. Beta 5 restores the pre-beta-4 renderer and settings. Dock reflections affect only the dock; the clock uses its separate panel. Enable it in Settings > PhoniGlass. Still needs testing on the phone.
 
 ## how do i add it?
 

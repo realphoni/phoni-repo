@@ -67,12 +67,11 @@ def check(path):
         assert injection == {'Filter': {'Bundles': ['com.apple.springboard']}}
         root = plistlib.loads(archive.extractfile(files[required[4]]).read())
         settings = {item['key']: item for item in root['items'] if 'key' in item}
-        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur', 'Refraction', 'RefractionAmount', 'RefractionBand', 'BackdropRefraction', 'DockFullReflection', 'DockReflectionOpacity', 'LiveRefraction', 'ClockMatchesDock'}
+        expected = {'Enabled', 'Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock', 'Strength', 'EdgeBrightness', 'DockInset', 'Material', 'Blur', 'Refraction', 'RefractionAmount', 'RefractionBand', 'BackdropRefraction', 'DockFullReflection', 'DockReflectionOpacity'}
         assert set(settings) == expected, 'Missing or unexpected Settings controls'
         assert settings['Enabled']['default'] is False, 'First beta must start disabled'
         assert settings['Refraction']['default'] is True
-        assert fields['Version'] == '0.1.0~beta4'
-        assert settings['LiveRefraction']['default'] is True and settings['ClockMatchesDock']['default'] is True
+        assert fields['Version'] == '0.1.0~beta5'
         assert settings['BackdropRefraction']['default'] is True and settings['DockFullReflection']['default'] is True
         for key in ['Dock', 'FolderIcons', 'OpenFolders', 'ControlCenter', 'Notifications', 'LockClock']:
             assert settings[key]['default'] is True
@@ -95,11 +94,13 @@ def check(path):
             assert name.encode() in tweak, 'Missing wallpaper refraction renderer: ' + name
         for name in ['PGSceneBegin', 'PGSceneLockChanged', 'PGPurgeRefractionCaches', '_UICreateScreenUIImage', 'SBLockScreenManager']:
             assert name.encode() in tweak, 'Missing scene lifecycle integration: ' + name
-        for name in ['PGLiveRefractionView','CABackdropLayer','gaussianBlur','PLClockView','renderPreferences:date:systemSubtitleVisible:','com.phoni.phonilock/changed']:
-            assert name.encode() in tweak, 'Missing live/PhoniLock integration: '+name
+        for removed in [b'PGLiveRefractionView', b'CABackdropLayer', b'PLClockView', b'ClockMatchesDock', b'LiveRefraction']:
+            assert removed not in tweak, 'Unexpected beta 4 integration: ' + removed.decode()
         prefs = archive.extractfile(files[required[2]]).read()
+        for removed in [b'PGLiveRefractionView', b'CABackdropLayer', b'ClockMatchesDock', b'LiveRefraction']:
+            assert removed not in prefs, 'Unexpected beta 4 preview: ' + removed.decode()
         assert b'_UICreateScreenUIImage' not in prefs, 'Settings preview must not capture the screen'
-    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 20 Settings controls, live lens and PhoniLock adapter, disabled by default:', path.name)
+    print('Package verified: SpringBoard-only glass effects, signed arm64 binaries, iOS 12, 18 Settings controls, scene cleanup hooks, disabled by default:', path.name)
 
 
 if __name__ == '__main__':

@@ -28,7 +28,7 @@ jobs:
           key: phonilock-theos-${{ runner.os }}-${{ hashFiles('scripts/prepare-theos.sh') }}
       - name: Prepare pinned Theos and SDK
         run: bash scripts/prepare-theos.sh
-      - name: Test optics, live-lens bounds, and PhoniLock geometry
+      - name: Test refraction renderer and input bounds
         # Also exercises snapshot generation rejection across lock/unlock/dismissal.
         run: |
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined tests/phoniglass_refraction_test.c tweaks/PhoniGlass/PGOptics.c -lm -o /tmp/phoniglass-optics-test

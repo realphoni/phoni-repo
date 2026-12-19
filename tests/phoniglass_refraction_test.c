@@ -1,6 +1,5 @@
 #include "../tweaks/PhoniGlass/PGOptics.h"
 #include "../tweaks/PhoniGlass/PGSnapshotPolicy.h"
-#include "../tweaks/PhoniGlass/PGGeometry.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -74,20 +73,6 @@ int main(int argc, char **argv) {
     uint64_t newSession=PGSnapshotTicket(&policy); assert(PGSnapshotAccept(&policy,newSession));
     PGSnapshotInvalidate(&policy); assert(!PGSnapshotAccept(&policy,newSession));
     policy.generation=UINT64_MAX; PGSnapshotInvalidate(&policy); assert(policy.generation==1);
-    PGLensMetrics lens;
-    assert(PGLensGeometry(355,84,28,12,3.5,&lens));assert(lens.centerZoom>1&&lens.edgeZoom>lens.centerZoom);
-    assert(PGLensGeometry(20,12,100,24,8,&lens));assert(lens.radius<=6&&lens.band<6&&lens.edgeZoom<=1.18);
-    assert(!PGLensGeometry(NAN,84,28,12,3.5,&lens));assert(!PGLensGeometry(355,0,28,12,3.5,&lens));
-    assert(PGLensGeometry(355,84,28,12,0,&lens));assert(lens.centerZoom==1&&lens.edgeZoom==1);
-    // Representative PhoniLock layouts: large centered clock, left/right aligned text,
-    // custom line/offset, hidden labels, and clipped/out-of-range views.
-    PGClockRect panel,labels[]={{85,12,205,70},{112,88,150,22},{94,118,180,18}};
-    assert(PGClockPanel(labels,3,375,150,&panel));
-    assert(panel.x<=85&&panel.y<=12&&panel.x+panel.width>=290&&panel.y+panel.height>=136);
-    labels[0]=(PGClockRect){18,25,120,65};assert(PGClockPanel(labels,1,375,150,&panel));assert(panel.x==12&&panel.width>=180);
-    labels[0]=(PGClockRect){270,40,90,60};assert(PGClockPanel(labels,1,375,150,&panel));assert(panel.x+panel.width<=363&&panel.x<=270);
-    labels[0]=(PGClockRect){-20,-10,420,190};assert(PGClockPanel(labels,1,375,150,&panel));assert(panel.x>=12&&panel.y>=0&&panel.height<=150);
-    assert(!PGClockPanel(labels,0,375,150,&panel));labels[0]=(PGClockRect){0,0,NAN,20};assert(!PGClockPanel(labels,1,375,150,&panel));
-    puts("PhoniGlass tests passed: pixel optics, live-lens bounds, PhoniLock clock geometry/alignment/hidden labels, snapshot invalidation");
+    puts("PhoniGlass tests passed: edge/full-face optics, center/all-edge coverage, premultiplied alpha, input bounds, stale snapshot rejection across lock/unlock/dismissal");
     return 0;
 }
